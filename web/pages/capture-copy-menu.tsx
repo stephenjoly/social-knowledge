@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { Copy } from "lucide-react";
 import {
   copyFormats,
   formatCapture,
@@ -114,7 +114,9 @@ export function CaptureCopyMenu({
     >
       <button
         type="button"
-        className="ui-btn ui-btn-default"
+        className="ui-btn ui-btn-default nv-copy-trigger"
+        aria-label="Copy"
+        title="Copy"
         ref={trigger}
         aria-haspopup="menu"
         aria-expanded={Boolean(menu)}
@@ -129,7 +131,7 @@ export function CaptureCopyMenu({
           }
         }}
       >
-        Copy <ChevronDown aria-hidden="true" size={14} />
+        <Copy aria-hidden="true" size={16} />
       </button>
       {menu && (
         <div

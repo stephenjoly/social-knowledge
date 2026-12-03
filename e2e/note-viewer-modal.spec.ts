@@ -887,8 +887,15 @@ for (const mobile of [false, true]) {
       await openSource(page);
       const note = dialog(page);
       const copy = note.getByRole("button", { name: "Copy", exact: true });
+      await expect(copy).toHaveText("");
+      await expect(copy.locator("svg")).toBeVisible();
       if (!mobile) {
         await copy.hover();
+        const menu = note.getByRole("menu");
+        await expect(menu).toHaveCSS("animation-name", "nv-copy-open");
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await expect(menu).toHaveCSS("animation-name", "none");
+        await page.emulateMedia({ reducedMotion: "no-preference" });
         await note.getByRole("menuitem", { name: "Summary" }).hover();
         await expect(note.getByRole("menu")).toBeVisible();
         await page.keyboard.press("Escape");
