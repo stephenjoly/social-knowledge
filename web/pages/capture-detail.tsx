@@ -33,6 +33,7 @@ import type {
   NoteOpeningContext,
 } from "../shared/types";
 import { api, assetUrl } from "../shared/api";
+import { RecommendationText } from "../shared/recommendation-text";
 import {
   creatorHandle,
   libraryChangedEvent,
@@ -714,7 +715,7 @@ export function Detail({
                       {actions.map((action) => (
                         <li key={action}>
                           <span className="note-marker" aria-hidden="true" />
-                          <span>{action}</span>
+                          <span><RecommendationText text={action} /></span>
                         </li>
                       ))}
                     </ul>

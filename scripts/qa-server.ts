@@ -8,6 +8,7 @@ import { testConfig } from "../test/helpers.js";
 import { seedUiFixture } from "./ui-fixture.js";
 import type { AskService } from "../src/ask.js";
 import { seedAskReviewFixture, syntheticReviewAsk } from "../src/ask-review-fixture.js";
+import { seedVideoReviewFixture } from "./video-review-fixture.js";
 
 const root = await mkdtemp(path.join(os.tmpdir(), "social-knowledge-qa-"));
 const config = testConfig(root);
@@ -16,6 +17,10 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invali
 config.appUrl = process.env.APP_URL || `http://127.0.0.1:${port}`;
 await mkdir(path.dirname(config.databasePath), { recursive: true });
 const store = new JobStore(config.databasePath);
+if (process.env.VIDEO_UNDERSTANDING_REVIEW === "true") {
+  await seedVideoReviewFixture(store, config);
+  globalThis.fetch = (async () => { throw new Error("Synthetic video review blocks outbound provider requests"); }) as typeof fetch;
+}
 let syntheticAsk: Pick<AskService, "answer"> | undefined;
 if (process.env.E2E_UI_FIXTURE === "true") {
   // The disposable browser server must never reach a real provider, even if a
