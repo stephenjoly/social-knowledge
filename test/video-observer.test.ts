@@ -15,7 +15,7 @@ function media(framePath: string, count: number): ProcessedMedia {
 const audio = { kind: "music_only" as const, description: "Singing over music.", basis: "audio_model" as const, sampledRanges: [{ startSeconds: 0, durationSeconds: 10 }] };
 function answer(frameId = "frame-0", timestampSeconds = 0) {
   const frame = { frameId, timestampSeconds };
-  return { items: [{ id: "x", name: "Demonstrated object", function: "Secures a load", actions: ["Fastens"], visibleText: [], supportingFrames: [frame], representativeFrame: frame, uncertainties: [], resourceIntent: "none", resourceEvidence: "" }], transcriptRelevance: { kind: "unrelated", explanation: "Lyrics differ from demonstration" }, limitations: [] };
+  return { items: [{ id: "x", name: "Demonstrated object", function: "Secures a load", actions: ["Fastens"], visibleText: [] as string[], supportingFrames: [frame], representativeFrame: frame, uncertainties: [] as string[], resourceIntent: "none", resourceEvidence: "" }], transcriptRelevance: { kind: "unrelated", explanation: "Lyrics differ from demonstration" }, limitations: [] };
 }
 describe("VideoObserver", () => {
   it("covers short retained timeline in high-detail timestamped batches with lazy client", async () => {
@@ -88,5 +88,50 @@ it("fails when the separate visual pass cannot verify any representative", async
     const create = vi.fn().mockResolvedValueOnce({ output_text: JSON.stringify(answer()) })
       .mockResolvedValueOnce({ output_text: JSON.stringify({ supportingFrames: [], representativeFrame: null, resourceIntent: "none", resourceEvidence: "" }) });
     await expect(new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision").observe(media(file, 1), "")).rejects.toThrow("could not be visually verified");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+for (const withItems of [false, true]) it(`aggregates valid multi-batch fields without losing later evidence (items=${withItems})`, async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "video-aggregation-"));
+  try {
+    const file = path.join(directory, "frame.jpg"); await writeFile(file, "synthetic");
+    const create = vi.fn();
+    for (let batch = 0; batch < 3; batch++) {
+      const value = answer(`frame-${batch * 24}`, batch * 24);
+      value.transcriptRelevance = { kind: "relevant", explanation: String(batch).repeat(600) };
+      if (withItems) {
+        const item = value.items[0]!;
+        item.actions = Array.from({ length: 20 }, (_, index) => `Action ${batch}-${index}`);
+        item.visibleText = Array.from({ length: 20 }, (_, index) => `Label ${batch}-${index}`);
+        item.uncertainties = Array.from({ length: 20 }, (_, index) => `Uncertainty ${batch}-${index}`);
+      } else value.items = [];
+      create.mockResolvedValueOnce({ output_text: JSON.stringify(value) });
+    }
+    if (withItems) create.mockResolvedValueOnce({ output_text: JSON.stringify({ supportingFrames: [{ frameId: "frame-0", timestampSeconds: 0 }], representativeFrame: { frameId: "frame-0", timestampSeconds: 0 }, resourceIntent: "none", resourceEvidence: "" }) });
+    const observer = new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision", { audioObserver: { observe: async () => ({ ...audio, kind: "speech" }) } });
+    const result = await observer.observe(media(file, 49), "Useful narration");
+    expect(result.transcriptRelevance.explanation).toHaveLength(1802);
+    expect(result.coverage.sampledTimestamps.at(-1)).toBe(48);
+    if (withItems) {
+      expect(result.items[0]?.actions).toHaveLength(60);
+      expect(result.items[0]?.visibleText).toContain("Label 2-19");
+      expect(result.items[0]?.uncertainties).toContain("Uncertainty 2-19");
+    }
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it("reports bounded detail selection when repeated item observations exceed the aggregate budget", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "video-detail-budget-"));
+  try {
+    const file = path.join(directory, "frame.jpg"); await writeFile(file, "synthetic");
+    const value = answer();
+    value.items = Array.from({ length: 11 }, (_, occurrence) => ({ ...answer().items[0]!, actions: Array.from({ length: 20 }, (_, index) => `Action ${occurrence * 20 + index}`) }));
+    const frame = { frameId: "frame-0", timestampSeconds: 0 };
+    const create = vi.fn().mockResolvedValueOnce({ output_text: JSON.stringify(value) }).mockResolvedValueOnce({ output_text: JSON.stringify({ supportingFrames: [frame], representativeFrame: frame, resourceIntent: "none", resourceEvidence: "" }) });
+    const result = await new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision").observe(media(file, 1), "");
+    expect(result.items[0]?.actions).toHaveLength(200);
+    expect(result.items[0]?.actions[0]).toBe("Action 0");
+    expect(result.items[0]?.actions.at(-1)).toBe("Action 219");
+    expect(result.limitations.join(" ")).toContain("details for Demonstrated object were omitted");
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

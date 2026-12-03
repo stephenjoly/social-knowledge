@@ -10,11 +10,11 @@ import { videoResourceSearchResultSchema } from "./video-resource-search.js";
 const frameSchema = z.object({ frameId: z.string().max(40), timestampSeconds: z.number().finite().nonnegative() }).strict();
 export const videoItemSchema = z.object({
   id: z.string().min(1).max(80), name: z.string().min(1).max(200),
-  function: z.string().max(1500), actions: z.array(z.string().max(500)).max(20),
-  visibleText: z.array(z.string().max(500)).max(20),
+  function: z.string().max(1500), actions: z.array(z.string().max(500)).max(200),
+  visibleText: z.array(z.string().max(500)).max(200),
   supportingFrames: z.array(frameSchema).min(1).max(240), representativeFrame: frameSchema,
   resourceIntent: z.enum(["printable_model", "none"]), resourceEvidence: z.string().max(1000),
-  uncertainties: z.array(z.string().max(500)).max(20),
+  uncertainties: z.array(z.string().max(500)).max(200),
 }).strict();
 const representativeSchema = z.object({
   supportingFrames: z.array(frameSchema).max(9), representativeFrame: frameSchema.nullable(),
@@ -23,14 +23,22 @@ const representativeSchema = z.object({
 const relevanceSchema = z.object({
   kind: z.enum(["relevant", "unrelated", "mixed", "uncertain"]), explanation: z.string().max(1500),
 }).strict();
-const batchSchema = z.object({ items: z.array(videoItemSchema).max(40), transcriptRelevance: relevanceSchema, limitations: z.array(z.string().max(500)).max(30) }).strict();
+// Ten observation batches may each contribute twenty distinct details. Keep the
+// model-call bounds smaller than the persisted aggregation bounds, without losing
+// late actions or failing on independently valid batches.
+const batchItemSchema = videoItemSchema.extend({
+  actions: z.array(z.string().max(500)).max(20),
+  visibleText: z.array(z.string().max(500)).max(20),
+  uncertainties: z.array(z.string().max(500)).max(20),
+});
+const batchSchema = z.object({ items: z.array(batchItemSchema).max(40), transcriptRelevance: relevanceSchema, limitations: z.array(z.string().max(500)).max(30) }).strict();
 export const videoUnderstandingSchema = z.object({
   version: z.literal(1), playbookVersion: z.literal(VIDEO_PLAYBOOK_VERSION),
   coverage: z.object({ mode: z.enum(["complete_retained", "sampled_overview"]), retainedFrameCount: z.number().int().positive(), observedFrameCount: z.number().int().positive().max(240), sampledTimestamps: z.array(z.number().finite().nonnegative()).min(1).max(240), durationSeconds: z.number().finite().nonnegative().nullable(), warnings: z.array(z.string().max(1000)).max(20) }).strict(),
   items: z.array(videoItemSchema).max(400),
-  transcriptRelevance: relevanceSchema.extend({ basis: z.literal("cross_modal_inference") }).strict(),
+  transcriptRelevance: relevanceSchema.extend({ explanation: z.string().max(15_009), basis: z.literal("cross_modal_inference") }).strict(),
   audio: audioObservationSchema, representativeTimestampSeconds: z.number().finite().nonnegative(),
-  limitations: z.array(z.string().max(1000)).max(320), resources: videoResourceSearchResultSchema.optional(),
+  limitations: z.array(z.string().max(1000)).max(440), resources: videoResourceSearchResultSchema.optional(),
 }).strict().superRefine((value, context) => {
   const timestamps = new Set(value.coverage.sampledTimestamps);
   const fail = (message: string) => context.addIssue({ code: z.ZodIssueCode.custom, message });
@@ -110,6 +118,14 @@ export class VideoObserver implements VisualObserver {
         existing.uncertainties = [...new Set([...existing.uncertainties, ...item.uncertainties])];
       } else items.push({ ...item, id: `item-${items.length + 1}` });
     }
+    const aggregationWarnings: string[] = [];
+    for (const item of items) for (const key of ["actions", "visibleText", "uncertainties"] as const) {
+      if (item[key].length > 200) {
+        const details = item[key];
+        item[key] = Array.from({ length: 200 }, (_, index) => details[Math.round(index * (details.length - 1) / 199)]!);
+        aggregationWarnings.push("Some " + key + " details for " + item.name + " were omitted to fit the observation budget.");
+      }
+    }
     if (!items.length && !(batches.some(batch => batch.transcriptRelevance.kind === "relevant") && (audio.kind === "speech" || audio.kind === "speech_with_music")))
       throw new Error("Video observer found neither grounded visual items nor relevant spoken narration");
     // A second, item-specific visual pass corrects ordinal/reference drift rather than
@@ -158,6 +174,6 @@ export class VideoObserver implements VisualObserver {
         sampledTimestamps: selected.map(frame => frame.timestampSeconds), durationSeconds: media.metadata.durationSeconds, warnings },
       items, transcriptRelevance: { kind: relevance, explanation: batches.map(batch => batch.transcriptRelevance.explanation).join("\n"), basis: "cross_modal_inference" },
       audio, representativeTimestampSeconds: items[0]?.representativeFrame.timestampSeconds ?? selected[0]!.timestampSeconds,
-      limitations: [...warnings, ...new Set(batches.flatMap(batch => batch.limitations))] });
+      limitations: [...warnings, ...aggregationWarnings, ...new Set(batches.flatMap(batch => batch.limitations))] });
   }
 }
