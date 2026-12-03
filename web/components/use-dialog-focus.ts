@@ -27,7 +27,9 @@ export function useDialogFocus(
     }
     const onKey = (event: KeyboardEvent) => {
       // Nested or later modal layers own the keyboard, including Escape.
-      const layers = document.querySelectorAll<HTMLElement>('[aria-modal="true"]');
+      const layers = document.querySelectorAll<HTMLElement>(
+        '[aria-modal="true"]',
+      );
       if (layers[layers.length - 1] !== ref.current) return;
       if (event.key === "Escape") {
         event.preventDefault();
@@ -53,9 +55,18 @@ export function useDialogFocus(
         first.focus();
       }
     };
-    window.addEventListener("keydown", onKey, true);
+    // Child menus handle Escape first. Keep the modal Tab trap in capture phase.
+    const trapTab = (event: KeyboardEvent) => {
+      if (event.key === "Tab") onKey(event);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) onKey(event);
+    };
+    window.addEventListener("keydown", trapTab, true);
+    window.addEventListener("keydown", closeOnEscape);
     return () => {
-      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keydown", trapTab, true);
+      window.removeEventListener("keydown", closeOnEscape);
       requestAnimationFrame(() => {
         if (opener?.isConnected) opener.focus({ preventScroll: true });
       });

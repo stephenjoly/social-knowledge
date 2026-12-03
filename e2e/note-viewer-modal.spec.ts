@@ -866,3 +866,152 @@ test("Settings retains its own Escape and focus return after note inspection", a
   await expect(settingsTrigger).toBeFocused();
   await expect(page.locator(".ask-thread")).toBeVisible();
 });
+
+for (const mobile of [false, true]) {
+  test.describe(mobile ? "phone clipboard" : "desktop clipboard", () => {
+    test.use({
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1280, height: 800 },
+      hasTouch: mobile,
+    });
+    test("copies the open note across tabs and recovers from clipboard denial", async ({
+      page,
+      context,
+    }) => {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+        origin,
+      });
+      await login(page);
+      await openChat(page);
+      await openSource(page);
+      const note = dialog(page);
+      const copy = note.getByRole("button", { name: "Copy", exact: true });
+      if (!mobile) {
+        await copy.hover();
+        await note.getByRole("menuitem", { name: "Summary" }).hover();
+        await expect(note.getByRole("menu")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(copy).toBeFocused();
+        await copy.press("Enter");
+        await page.keyboard.press("ArrowDown");
+        await expect(
+          note.getByRole("menuitem", { name: "Transcript" }),
+        ).toBeFocused();
+        await page.keyboard.press("Escape");
+      }
+      for (const [tab, format] of [
+        ["Note", "Summary"],
+        ["Transcript", "Transcript"],
+        ["Details", "Brief for AI"],
+        ["Details", "All data (JSON)"],
+      ] as const) {
+        await note
+          .getByRole("tab", {
+            name: tab === "Details" ? /^Details/ : tab,
+            exact: true,
+          })
+          .click();
+        if (mobile) await copy.tap();
+        else await copy.click();
+        const item = note.getByRole("menuitem", { name: format, exact: true });
+        if (format === "Summary") {
+          const menu = note.getByRole("menu");
+          const bounds = await menu.boundingBox();
+          const viewer = await note.boundingBox();
+          expect(bounds!.x).toBeGreaterThanOrEqual(viewer!.x);
+          expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(
+            viewer!.x + viewer!.width + 1,
+          );
+          await page.screenshot({
+            path: test.info().outputPath("copy-menu.png"),
+          });
+        }
+        if (mobile) await item.tap();
+        else await item.click();
+        await expect(note.getByRole("status")).toHaveText(format + " copied");
+        const text = await page.evaluate(() => navigator.clipboard.readText());
+        expect(text).toContain(captures[0]!.sourceUrl);
+        if (format === "All data (JSON)")
+          expect(JSON.parse(text).title).toBe(captures[0]!.title);
+        if (format === "Summary") expect(text).toContain("Claims to verify");
+        if (format === "Transcript")
+          expect(text).toContain(captures[0]!.transcript);
+        if (format === "Brief for AI")
+          expect(text).toContain("## Source material");
+        await expect(
+          note.getByRole("tab", {
+            name: tab === "Details" ? /^Details/ : tab,
+            exact: true,
+          }),
+        ).toHaveAttribute("aria-selected", "true");
+      }
+      await note
+        .getByRole("button", { name: "Next note", exact: true })
+        .click();
+      await expect(note.locator("h1")).toHaveText(captures[2]!.title);
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: async () => {
+              throw new Error("Denied");
+            },
+          },
+        });
+      });
+      for (const format of [
+        "Summary",
+        "Transcript",
+        "Brief for AI",
+        "All data (JSON)",
+      ]) {
+        await copy.click();
+        await note.getByRole("menuitem", { name: format, exact: true }).click();
+        const field = note.getByRole("textbox", {
+          name: "Clipboard unavailable. Copy this text manually.",
+        });
+        await expect(field).toBeFocused();
+        expect(await field.inputValue()).toContain(captures[2]!.sourceUrl);
+        expect(await field.inputValue()).not.toContain(captures[0]!.sourceUrl);
+        await note.getByRole("button", { name: "Done", exact: true }).click();
+      }
+      await page.route(
+        "**/api/v1/captures/" + captures[1]!.id,
+        async (route) => {
+          const response = await route.fetch();
+          const { capture } = await response.json();
+          Object.assign(capture, {
+            synopsis: "",
+            whyUseful: null,
+            transcript: "",
+            translatedTranscript: null,
+          });
+          Object.assign(capture.analysis, {
+            takeaways: [],
+            recommendations: [],
+            claimsNeedingVerification: [],
+            evidence: [],
+          });
+          await route.fulfill({ response, json: { capture } });
+        },
+      );
+      await note
+        .getByRole("button", { name: "Next note", exact: true })
+        .click();
+      await expect(note.locator("h1")).toHaveText(captures[1]!.title);
+      await copy.click();
+      await expect(
+        note.getByRole("menuitem", { name: /Summary.*No summary saved/ }),
+      ).toBeDisabled();
+      await expect(
+        note.getByRole("menuitem", { name: /Transcript.*No transcript saved/ }),
+      ).toBeDisabled();
+      await expect(
+        note.getByRole("menuitem", { name: "Brief for AI" }),
+      ).toBeEnabled();
+      await expect(
+        note.getByRole("menuitem", { name: "All data (JSON)" }),
+      ).toBeEnabled();
+    });
+  });
+}

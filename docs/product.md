@@ -242,3 +242,11 @@ preview URLs use the configured `APP_URL` origin; the standalone Pages bundle
 uses its public site base. Brand assets are generated from the existing mark and
 self-hosted typeface by `scripts/generate-brand-assets.mjs`, then synchronized
 with `scripts/sync-landing-site.mjs`.
+
+### Copying one capture
+
+The opened note’s Copy menu offers Summary, Transcript, Brief for AI, and All
+data (JSON). Each format includes the original source URL. The transcript
+places any saved translation before the original. The Markdown brief groups
+archive analysis separately from quoted source material. JSON includes saved
+content and media metadata. Clipboard formatting happens in the browser.
