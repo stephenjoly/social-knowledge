@@ -7,7 +7,7 @@ import type { AnalysisResult, ProcessedMedia } from "../src/types.js";
 import { normalizeSubmissionUrl } from "../src/url.js";
 import { VaultWriter } from "../src/vault-writer.js";
 
-export const videoReviewAccount = { username: "video-review", password: "SyntheticVideoReview123!" };
+export const videoReviewAccount = { username: "video-review-pr86", password: "SyntheticVideoReview123!" };
 
 /** Hand-authored synthetic presentation fixture; never evidence of model accuracy. */
 export async function seedVideoReviewFixture(store: JobStore, config: AppConfig) {

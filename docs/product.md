@@ -242,3 +242,9 @@ preview URLs use the configured `APP_URL` origin; the standalone Pages bundle
 uses its public site base. Brand assets are generated from the existing mark and
 self-hosted typeface by `scripts/generate-brand-assets.mjs`, then synchronized
 with `scripts/sync-landing-site.mjs`.
+
+## Visual video summaries
+
+Video captures examine timestamped images as well as the transcript. Demonstrated objects, actions and readable labels inform the title and takeaways. Unrelated background lyrics are excluded from the knowledge brief while the original transcript remains available. Relevant narration is retained even when a video is a talking head or static scene. Audio classification reports uncertainty when unavailable.
+
+For demonstrated 3D prints, the app can add sourced Printables model-page suggestions to Actions. These are similar designs, not verified original files. Existing captures require explicit reanalysis; a release does not silently rewrite the archive. Frame sampling and long-video coverage have limits described in [video operations](video-understanding.md).

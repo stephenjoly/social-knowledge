@@ -48,7 +48,7 @@ Apple Shortcut / browser / MCP client
 | Capture queue | `src/worker.ts`, `src/failures.ts`, `src/events.ts` | Job lifecycle, retry, recovery, progress events |
 | Activity read model | `src/activity.ts`, `src/app.ts`, `src/db.ts` | Owner-scoped counts and pages, safe job and event projections, five-stage timing, bulk retry |
 | Acquisition | `src/url.ts`, `src/downloader.ts`, `src/media-processor.ts` | URL allowlisting, bounded download, metadata, audio and frames |
-| AI processing | `src/transcriber.ts`, `src/translator.ts`, `src/title-generator.ts`, `src/analyzer.ts` | Typed model interactions and knowledge extraction |
+| AI processing | `src/transcriber.ts`, `src/translator.ts`, `src/video-analyzer-factory.ts`, `src/video-observer.ts`, `src/audio-observer.ts`, `src/analyzer.ts` | Typed model interactions and knowledge extraction |
 | Persistence | `src/db.ts` | SQLite schema, migrations, account-scoped records and queries |
 | Archive | `src/archive.ts`, `src/vault-writer.ts`, `src/library-publisher.ts` | Durable media, Markdown notes, library publication |
 | Knowledge access | `src/knowledge.ts`, `src/ask.ts`, `src/mcp.ts`, `src/openapi.ts` | Search, role-preserving conversational retrieval, compaction checkpoints, read-only agent access and contracts |
@@ -137,3 +137,9 @@ IDs remain validated against owner-scoped retrieved evidence.
 - A new pipeline stage needs explicit job status/progress behavior, failure classification, and restart semantics.
 - A new export or agent surface must default to the least data necessary and must not reveal internal paths or credentials.
 - Update this document when a component, ownership boundary, persistence model, or dependency direction changes.
+
+## Video understanding
+
+FFmpeg samples the full bounded video at integer-second timestamps. Conservative pixel comparison suppresses near duplicates while preserving temporal anchors; original media remains archived. The observer receives timestamped JPEGs through the owner's OpenAI connection, independently of the selected summary provider. Audio classification uses bounded samples and distinguishes music from narration; transcript relevance is a separate cross-modal judgment. Validated observations go to the chosen text summary provider, including Cerebras. Missing vision support or invalid evidence fails explicitly. The title is published only after complete analysis.
+
+Runtime instructions are versioned in `src/video-playbook.ts`; they are loaded by the observer and summarizer, not an optional agent skill. Persisted `videoUnderstanding` contains safe timestamps, coverage, observations, audio evidence and resource provenance, never frame paths. Long videos use at most 240 evenly distributed retained frames with an explicit coverage warning. Resource lookup is bounded, uses only observed printing evidence, and accepts HTTPS Printables model pages present in actual search sources. Links are described as similar designs; exact identity and file availability are unverified. See [video operations](docs/video-understanding.md) for budgets, configuration and reversible maintenance.

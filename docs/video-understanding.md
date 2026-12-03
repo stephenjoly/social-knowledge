@@ -1,0 +1,40 @@
+# Video understanding and scoped repair
+
+New video captures sample the complete video at one frame per second, conservatively deduplicate near-identical images, and inspect the retained chronology. The versioned runtime playbook in `src/video-playbook.ts` instructs the model to follow actions, identify distinct items, read visible labels, preserve relevant narration and exclude unrelated lyrics. The original transcript and video remain archived.
+
+## Runtime and limits
+
+`src/video-analyzer-factory.ts` composes the same analysis for ingestion and repair. Vision and audio observation use the owner's OpenAI connection, already required for transcription. The selected analysis provider receives validated text observations. A text-only route rejects direct image input rather than silently dropping it. The final title and representative thumbnail follow analysis; no early transcript-only title is generated.
+
+- `VIDEO_VISION_MODEL` defaults to `gpt-6-luna`; `VIDEO_AUDIO_MODEL` defaults to `gpt-audio`.
+- `VIDEO_RESOURCE_SEARCH_ENABLED` defaults to `true`. Disable it to skip external model-page research. All three stages can incur provider charges.
+- `MAX_DURATION_SECONDS` defaults to 1,800 and cannot exceed the sampler's 1,800-second ceiling. Video-stream duration defines the grid; container duration is also checked against the configured maximum. A longer audio tail does not require a fabricated final video frame.
+- Extraction has a ten-minute total deadline, ten-second scratch batches, a 1,280-pixel maximum edge, 5 MiB per JPEG and 512 MiB total retained JPEGs. Limit violations fail explicitly and remove partial extraction output.
+- Initial observation allows ten batches and four minutes; a separate item-specific pass verifies representative images within three minutes and a total 150 MiB image budget. Per-batch details and explanations have separate aggregate limits; any detail-budget omission is recorded.
+- Every retained image is observed for short videos. Above 240 retained frames, the observer uses an evenly distributed overview through the end and records a coverage warning. One-second sampling can miss faster events; deduplication does not establish semantic equivalence.
+- Audio observation covers the whole clip through 30 seconds, otherwise first/middle/last ten-second windows. It reports those ranges and an unknown result on failure; it cannot certify all audio in a long video.
+- Printables discovery runs only for items with explicit printing evidence, at most three items, two web calls per item and 120 seconds overall. Returned model-page URLs must appear in actual web-search sources. Suggestions are similar designs, with exact identity and file availability unverified. Files are not downloaded or printed automatically.
+
+Safe provenance is stored alongside the analysis and included in full knowledge projections. It contains timestamps and source URLs, never local frame paths. The note records audio/relevance and coverage limitations. Resource URLs are clickable in existing Actions.
+
+## Reanalyze one archived capture
+
+Build with `npm run build`. Run the CLI in the intended runtime with its existing storage configuration. Every command requires an explicit owner and capture. There is no bulk mode. Production application requires the normal staged, backup-first review in [deployment model](deployment-model.md).
+
+```sh
+npm run captures:reprocess -- --owner OWNER_ID --capture CAPTURE_ID --dry-run /private/repair.json
+npm run captures:reprocess -- --owner OWNER_ID --capture CAPTURE_ID --apply /private/repair.json
+npm run captures:reprocess -- --owner OWNER_ID --capture CAPTURE_ID --rollback /private/repair.json
+```
+
+Dry-run reads the owned archived video, processes it with the ingestion analyzer, and writes a private review manifest containing before/after analysis and notes. It does not update the capture or note. Inspect it locally; it contains private archive data and must not be committed, uploaded to previews or shared in logs. Keep the original manifest through the repair lifecycle.
+
+Apply checks ownership, fingerprints and unchanged capture/note state before replacing analysis and the note. It updates search and automatic classification while preserving manual filing, original source and media. Rollback restores the prior analysis, note and classification and refuses to overwrite intervening edits. Apply and rollback need no model calls. A durable state journal supports retry after interruption; derived library maps are regenerated, and rerunning the same command retries that publication. Do not remove the manifest during interrupted recovery.
+
+## Verification and review
+
+Deterministic synthetic tests cover media sampling, audio uncertainty, visual evidence, provider routing, resource provenance, ownership and recoverable repair. `npm run check` is the integration gate. Real FFmpeg tests require `ffmpeg` and `ffprobe` on PATH. The browser test `e2e/video-understanding.spec.ts` uses only the synthetic fixture in `scripts/video-review-fixture.ts`; it checks presentation, not model accuracy.
+
+Start the Paseo **Video understanding preview** script after building. At its preview URL, sign in with the intentionally public synthetic account in `scripts/video-review-fixture.ts`. Open **Three useful bag accessories — synthetic demo**, inspect the three takeaways, scroll to **Actions**, check the similar-design links, then check **Evidence** on desktop and mobile. No design frame changes were requested; the existing capture-note screen is the reference. Stopping the script removes its temporary database and notes.
+
+The authorized real-reel evaluation is separate from this synthetic browser fixture. Private media, contact sheets and model responses stay outside source control. A successful evaluation does not apply a repair or deploy production.
