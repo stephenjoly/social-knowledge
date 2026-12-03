@@ -111,6 +111,8 @@ export interface DownloadResult {
 export interface ProcessedMedia extends DownloadResult {
   audioPath: string | null;
   framePaths: string[];
+  /** Actual sampled timestamps, retained with image paths through analysis. */
+  frames?: Array<{ path: string; timestampSeconds: number }>;
 }
 
 export interface EvidenceItem {
@@ -140,6 +142,8 @@ export interface AnalysisResult {
   claimsNeedingVerification: string[];
   evidence: EvidenceItem[];
   classification: LibraryClassification;
+  /** Versioned visual evidence and retrieval provenance; absent on older captures. */
+  videoUnderstanding?: import("./video-observer.js").VideoUnderstanding;
 }
 
 export interface VaultWriteInput {

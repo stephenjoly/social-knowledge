@@ -42,6 +42,9 @@ const schema = z.object({
   OPENAI_API_KEY: z.string().min(1).optional(),
   OPENAI_TRANSCRIPTION_MODEL: z.string().default("gpt-4o-mini-transcribe"),
   OPENAI_ANALYSIS_MODEL: z.string().default("gpt-6-luna"),
+  VIDEO_VISION_MODEL: z.string().min(1).default("gpt-6-luna"),
+  VIDEO_AUDIO_MODEL: z.string().min(1).default("gpt-audio"),
+  VIDEO_RESOURCE_SEARCH_ENABLED: booleanFromEnv,
   CEREBRAS_ANALYSIS_MODEL: z.string().default("qwen-3.8-27b"),
   COOKIES_FILE: z.string().optional(),
   FACEBOOK_COOKIES_FILE: z.string().optional(),
@@ -99,6 +102,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     openAiApiKey: parsed.OPENAI_API_KEY,
     transcriptionModel: parsed.OPENAI_TRANSCRIPTION_MODEL,
     analysisModel: parsed.OPENAI_ANALYSIS_MODEL,
+    videoVisionModel: parsed.VIDEO_VISION_MODEL,
+    videoAudioModel: parsed.VIDEO_AUDIO_MODEL,
+    videoResourceSearchEnabled: parsed.VIDEO_RESOURCE_SEARCH_ENABLED,
     cerebrasAnalysisModel: parsed.CEREBRAS_ANALYSIS_MODEL,
     facebookCookiesFile:
       parsed.FACEBOOK_COOKIES_FILE || parsed.COOKIES_FILE

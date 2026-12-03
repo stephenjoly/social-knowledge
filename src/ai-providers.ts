@@ -373,6 +373,13 @@ export class AiProviderService {
   }
 
   /** An OpenAI-shaped generation client so existing generation stages remain provider-agnostic. */
+  /** Visual/audio observation always uses this owner's OpenAI connection. */
+  videoClient(): OpenAI {
+    const context = this.users.getStore();
+    if (!context) throw new Error("ai_provider_required");
+    return this.client(context.userId, "openai").client;
+  }
+
   routedClient(): OpenAI {
     const service = this;
     return {
@@ -421,6 +428,10 @@ export class AiProviderService {
               );
             }
 
+            if (Array.isArray(request.input) && request.input.some(
+              (message: { content?: unknown }) => Array.isArray(message.content) &&
+                message.content.some((item: { type?: string }) => item.type === "input_image"),
+            )) throw new Error("vision_input_not_supported_by_selected_provider");
             const inputMessages =
               typeof request.input === "string"
                 ? [{ role: "user", content: request.input }]

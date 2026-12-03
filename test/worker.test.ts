@@ -13,7 +13,6 @@ import { captureKnowledge } from "../src/knowledge.js";
 import type { LibraryPublisher } from "../src/library-publisher.js";
 import type { MediaProcessor } from "../src/media-processor.js";
 import type { Notifier } from "../src/notifier.js";
-import type { TitleGenerator } from "../src/title-generator.js";
 import type { Transcriber } from "../src/transcriber.js";
 import type { Translator } from "../src/translator.js";
 import type { AnalysisResult, DownloadResult, ProcessedMedia } from "../src/types.js";
@@ -120,7 +119,6 @@ describe("JobWorker", () => {
         translatedTranscript: null,
       })),
     };
-    const titleGenerator = { generate: vi.fn(async () => "Visual-only Facebook post") };
     const analyzer = { analyze: vi.fn(async () => analysis) };
     const archive = {
       store: vi.fn(async (_jobId: string, processed: ProcessedMedia) => ({
@@ -151,7 +149,6 @@ describe("JobWorker", () => {
         processor: processor as unknown as MediaProcessor,
         transcriber: transcriber as unknown as Transcriber,
         translator: translator as unknown as Translator,
-        titleGenerator: titleGenerator as unknown as TitleGenerator,
         analyzer: analyzer as unknown as Analyzer,
         archive: archive as unknown as MediaArchive,
         vaultWriter: vaultWriter as unknown as VaultWriter,
@@ -185,7 +182,6 @@ describe("JobWorker", () => {
     expect(stages).toEqual([
       "downloading",
       "processing",
-      "analyzing",
       "analyzing",
       "writing",
       "complete",
@@ -232,7 +228,6 @@ describe("JobWorker", () => {
         processor: processor as unknown as MediaProcessor,
         transcriber: transcriber as unknown as Transcriber,
         translator: translator as unknown as Translator,
-        titleGenerator: titleGenerator as unknown as TitleGenerator,
         analyzer: analyzer as unknown as Analyzer,
         archive: archive as unknown as MediaArchive,
         vaultWriter: vaultWriter as unknown as VaultWriter,
@@ -263,7 +258,6 @@ describe("JobWorker", () => {
       "processing",
       "transcribing",
       "translating",
-      "analyzing",
       "analyzing",
       "writing",
       "complete",

@@ -13,7 +13,6 @@ import type { EventHub } from "./events.js";
 import type { Notifier } from "./notifier.js";
 import { normalizeFailure } from "./failures.js";
 import type { Translator } from "./translator.js";
-import type { TitleGenerator } from "./title-generator.js";
 import type { LibraryPublisher } from "./library-publisher.js";
 import type { AiProviderService } from "./ai-providers.js";
 
@@ -38,7 +37,6 @@ interface WorkerServices {
   processor: MediaProcessor;
   transcriber: Transcriber;
   translator: Translator;
-  titleGenerator: TitleGenerator;
   analyzer: Analyzer;
   archive: MediaArchive;
   vaultWriter: VaultWriter;
@@ -173,30 +171,18 @@ export class JobWorker {
           id: job.id,
           status: "analyzing",
         });
-        try {
-          const earlyTitle = await this.services.titleGenerator.generate(
-            media,
-            translatedTranscript || transcript,
-          );
-          this.services.store.setDisplayTitle(
-            job.id,
-            earlyTitle,
-            "AI title ready; extracting detailed knowledge",
-          );
-          this.services.events.publish("job", {
-            id: job.id,
-            status: "analyzing",
-            displayTitle: earlyTitle,
-          });
-        } catch (error) {
-          log.warn({ err: error }, "early title generation failed; continuing");
-        }
+        // A transcript-only early title can mistake background lyrics for the
+        // subject. Publish the title after visual evidence has been considered.
         const analysis = await this.services.analyzer.analyze(
           media,
           translatedTranscript || transcript,
           job.userNote,
         );
         this.services.store.setDisplayTitle(job.id, analysis.title);
+        const representative = media.frames?.find(
+          frame => frame.timestampSeconds === analysis.videoUnderstanding?.representativeTimestampSeconds,
+        );
+        if (representative) media.thumbnailPath = representative.path;
 
         this.services.store.setStatus(job.id, "writing");
         this.services.events.publish("job", { id: job.id, status: "writing" });

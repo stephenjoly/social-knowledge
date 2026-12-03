@@ -7,6 +7,25 @@ import { loadConfig } from "../src/config.js";
 describe("AI provider settings", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("rejects image input on a text-only route instead of silently discarding it", async () => {
+    const store = new JobStore(":memory:");
+    try {
+      const user = store.createUser("vision-routing", "hash");
+      const config = testConfig("/tmp/vision-routing");
+      const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: [{ id: config.cerebrasAnalysisModel }] }), { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const service = new AiProviderService(store, config);
+      await service.verifyAndSave(user.id, "cerebras", "synthetic-cerebras-key");
+      fetchMock.mockClear();
+      await expect(service.runForUser(user.id, () => service.routedClient().responses.create({
+        model: config.cerebrasAnalysisModel,
+        input: [{ role: "user", content: [{ type: "input_image", image_url: "data:image/jpeg;base64,c3ludGhldGlj", detail: "high" }] }],
+      }), "cerebras", config.cerebrasAnalysisModel)).rejects.toThrow("vision_input_not_supported_by_selected_provider");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(() => service.videoClient()).toThrow("ai_provider_required");
+    } finally { store.close(); }
+  });
+
   it("starts without a deployment-wide OpenAI key", () => {
     const config = loadConfig({
       API_TOKEN: "test-token-that-is-at-least-24-characters",
