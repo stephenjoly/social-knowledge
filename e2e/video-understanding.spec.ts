@@ -42,6 +42,7 @@ test("Actual reel: three grounded accessories and processing evidence", async ({
   const job = await page.request.get(`/api/v1/jobs/${capture.jobId}`);
   expect(job.ok()).toBe(true);
   const events = (await job.json()).events;
+  expect(events.at(-1)).toMatchObject({ status: "complete", durationMs: 0 });
   expect(events.some((event: { message: string }) => event.message === "Video frames: sampled 34, retained 34 at 2 fps")).toBe(true);
   expect(events.some((event: { message: string }) => event.message === "Video observation: 34 of 34 frames observed")).toBe(true);
   await page.goto("/app");
@@ -49,6 +50,12 @@ test("Actual reel: three grounded accessories and processing evidence", async ({
   await expect(page.getByRole("heading", { name: capture.title, exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Key takeaways", exact: true })).toBeVisible();
   await page.screenshot({ path: "artifacts/video-understanding/actual-reel-desktop.png", fullPage: true });
+  for (const takeaway of capture.analysis.takeaways.slice(0, 3)) {
+    const text = page.getByText(takeaway, { exact: true });
+    await text.scrollIntoViewIfNeeded();
+    await expect(text).toBeVisible();
+  }
+  await page.screenshot({ path: "artifacts/video-understanding/actual-reel-takeaways.png", fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: "artifacts/video-understanding/actual-reel-mobile.png", fullPage: true });
@@ -61,5 +68,6 @@ test("Actual reel: three grounded accessories and processing evidence", async ({
   await expect(logs).toContainText("Video frames: sampled 34, retained 34 at 2 fps");
   await expect(logs).toContainText("Video observation: 34 of 34 frames observed");
   await expect(logs).toContainText("Overall job run 1");
+  await logs.locator("li").last().scrollIntoViewIfNeeded();
   await page.screenshot({ path: "artifacts/video-understanding/actual-reel-activity.png", fullPage: true });
 });

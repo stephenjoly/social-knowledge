@@ -480,6 +480,22 @@ describe("Activity API", () => {
     expect(detail.json().events[3]).toMatchObject({ attempt: null });
   });
 
+  it.each(["complete", "failed"] as const)("keeps %s timings fixed after later record updates", async status => {
+    const { app, store, owner, cookie } = await signedInApp();
+    const job = createJob(store, owner.id, "later-update-" + status);
+    store.database.prepare("UPDATE jobs SET status=?,updated_at=? WHERE id=?")
+      .run(status, "2026-01-03T12:00:00.000Z", job.id);
+    store.database.prepare("DELETE FROM job_events WHERE job_id=?").run(job.id);
+    const insert = store.database.prepare("INSERT INTO job_events(id,job_id,status,message,created_at) VALUES(?,?,?,?,?)");
+    insert.run(randomUUID(), job.id, "writing", null, "2026-01-02T12:00:00.000Z");
+    insert.run(randomUUID(), job.id, status, null, "2026-01-02T12:00:01.000Z");
+    const response = await app.inject({ method: "GET", url: `/api/v1/jobs/${job.id}`, headers: { cookie } });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().job.stages.find((stage: { name: string }) => stage.name === "saved"))
+      .toMatchObject({ durationMs: 1000, state: status === "complete" ? "completed" : "failed" });
+    expect(response.json().events.map((event: { durationMs: number }) => event.durationMs)).toEqual([1000, 0]);
+  });
+
   it("measures a running event through response time", async () => {
     const { app, store, owner, cookie } = await signedInApp();
     const job = createJob(store, owner.id, "running");

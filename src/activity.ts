@@ -295,14 +295,23 @@ function projectTimeline(events: JobEventRecord[]): TimelineEvent[] {
   return timeline;
 }
 
+function terminalTime(status: JobStatus, timeline: TimelineEvent[], updatedAt: string, now: number) {
+  const last = timeline.at(-1);
+  // Metadata edits and reanalysis can update the job after processing ended.
+  // The terminal event is the processing boundary whenever it is available.
+  return ((status === "complete" || status === "failed") && last?.status === status
+    ? timestamp(last.createdAt)
+    : null) ?? timestamp(updatedAt) ?? now;
+}
+
 function projectEvents(
   job: JobRecord,
   events: JobEventRecord[],
   now: number,
 ): ActivityEvent[] {
   const status = safeStatus(job.status);
-  const terminalAt = timestamp(job.updatedAt) ?? now;
   const timeline = projectTimeline(events);
+  const terminalAt = terminalTime(status, timeline, job.updatedAt, now);
   const currentFailureCode =
     job.status === "failed" ? safeFailureCode(job.errorCode) : null;
   return timeline.map((event, index) => {
@@ -370,7 +379,7 @@ function projectStages(
   const currentEvents = currentAttempt === null
     ? timeline.filter((event) => event.attempt === null)
     : timeline.filter((event) => event.attempt === currentAttempt);
-  const terminalAt = timestamp(updatedAt) ?? now;
+  const terminalAt = terminalTime(status, currentEvents, updatedAt, now);
   const durations = new Map<ActivityStageName, number>();
   const incompleteDurations = new Set<ActivityStageName>();
   const reached: ActivityStageName[] = [];
