@@ -17,3 +17,38 @@ test("Capture note: visual takeaways and evidence times", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: "artifacts/video-understanding/capture-note-mobile.png", fullPage: true });
 });
+
+test("Actual reel: three grounded accessories and processing evidence", async ({ page }) => {
+  const captureId = process.env.VIDEO_REEL_CAPTURE_ID;
+  test.skip(!captureId, "Requires the authorized real-reel preview evaluation");
+  const login = await page.request.post("/api/auth/login", { data: videoReviewAccount });
+  expect(login.ok()).toBe(true);
+  const response = await page.request.get(`/api/v1/captures/${captureId}`);
+  expect(response.ok()).toBe(true);
+  const { capture } = await response.json();
+  const understanding = capture.analysis.videoUnderstanding;
+  expect(understanding.sampling).toEqual({ framesPerSecond: 2, sampledFrameCount: 34, retainedFrameCount: 34 });
+  expect(understanding.coverage.observedFrameCount).toBe(34);
+  expect(understanding.audio.kind).toBe("music_only");
+  expect(understanding.transcriptRelevance.kind).toBe("unrelated");
+  expect(understanding.items).toHaveLength(3);
+  expect(understanding.resources).toBeUndefined();
+  const inventory = understanding.items.map((item: { name: string; function: string }) => `${item.name} ${item.function}`).join("\n");
+  expect(inventory).toMatch(/bottle/i);
+  expect(inventory).toMatch(/desk|table/i);
+  expect(inventory).toMatch(/several|multiple|multi.bag/i);
+  for (const item of understanding.items) expect(capture.analysis.takeaways.join("\n")).toContain(item.function);
+  const job = await page.request.get(`/api/v1/jobs/${capture.jobId}`);
+  expect(job.ok()).toBe(true);
+  const events = (await job.json()).events;
+  expect(events.some((event: { message: string }) => event.message === "Video frames: sampled 34, retained 34 at 2 fps")).toBe(true);
+  expect(events.some((event: { message: string }) => event.message === "Video observation: 34 of 34 frames observed")).toBe(true);
+  await page.goto("/app");
+  await page.getByText(capture.title, { exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: capture.title, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Key takeaways", exact: true })).toBeVisible();
+  await page.screenshot({ path: "artifacts/video-understanding/actual-reel-desktop.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: "artifacts/video-understanding/actual-reel-mobile.png", fullPage: true });
+});

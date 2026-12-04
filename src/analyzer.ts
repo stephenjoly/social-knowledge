@@ -165,15 +165,15 @@ export class Analyzer {
       const timestamps = new Set(videoUnderstanding.coverage.sampledTimestamps);
       if (result.evidence.some(evidence => evidence.source === "frame" && (evidence.timestampSeconds === null || !timestamps.has(evidence.timestampSeconds))))
         throw new Error("Summary returned unsupported visual evidence timestamp");
+      // Sanitize model copy once, then preserve every grounded item even when
+      // names repeat or overlap. Never filter newly appended inventory entries.
+      const originalTakeaways = result.takeaways.filter(text =>
+        !videoUnderstanding.items.some(item => text.toLowerCase().includes(item.name.toLowerCase())));
+      const groundedTakeaways = videoUnderstanding.items.map(item => item.name + ": " + item.function);
+      const takeaways = [...groundedTakeaways, ...originalTakeaways];
+      result.takeaways = takeaways.length <= 8 ? takeaways : [...takeaways.slice(0, 7), takeaways.slice(7).join(" ")];
       for (const item of videoUnderstanding.items) {
         result.evidence.push({ claim: item.name + ": " + item.function, source: "frame", timestampSeconds: item.representativeFrame.timestampSeconds, quote: null });
-        const takeaway = item.name + ": " + item.function;
-        // A name mentioned in an absence claim is not positive item coverage.
-        result.takeaways = result.takeaways.filter(text => !text.toLowerCase().includes(item.name.toLowerCase()));
-        if (!result.takeaways.includes(takeaway)) {
-          if (result.takeaways.length < 8) result.takeaways.push(takeaway);
-          else result.takeaways[7] += " " + takeaway;
-        }
       }
       result.claimsNeedingVerification.push(...videoUnderstanding.coverage.warnings);
       onProgress?.({ kind: "summary" });

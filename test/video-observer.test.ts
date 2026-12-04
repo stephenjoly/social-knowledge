@@ -165,7 +165,7 @@ it("reports bounded detail selection when repeated item observations exceed the 
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-for (const repeatedMarker of [false, true]) it(`preserves same-name numbered sections and merges only matching markers (repeat=${repeatedMarker})`, async () => {
+for (const repeatedMarker of [false, true]) it(`preserves same-name numbered sections with distinct verified representatives (repeat=${repeatedMarker})`, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "video-sections-"));
   try {
     const file = path.join(directory, "frame.jpg"); await writeFile(file, "synthetic");
@@ -173,16 +173,73 @@ for (const repeatedMarker of [false, true]) it(`preserves same-name numbered sec
     const second = answer("frame-1", 1); second.items[0]!.visibleText = [repeatedMarker ? "Section 1/3" : "2/3"];
     const batch = { ...first, items: [...first.items, ...second.items] };
     const create = vi.fn().mockResolvedValueOnce({ output_text: JSON.stringify(batch) });
-    for (const item of repeatedMarker ? first.items : batch.items)
+    for (const item of batch.items)
       create.mockResolvedValueOnce({ output_text: JSON.stringify({ supportingFrames: item.supportingFrames, representativeFrame: item.representativeFrame, resourceIntent: "none", resourceEvidence: "" }) });
     const result = await new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision").observe(media(file, 2), "");
-    expect(result.items).toHaveLength(repeatedMarker ? 1 : 2);
-    expect(result.items.map(item => item.id)).toEqual(repeatedMarker ? ["item-1"] : ["item-1", "item-2"]);
+    expect(result.items).toHaveLength(2);
+    expect(create).toHaveBeenCalledTimes(3);
+    expect(result.items.map(item => item.id)).toEqual(["item-1", "item-2"]);
     if (!repeatedMarker) {
       expect(result.items.map(item => item.visibleText)).toEqual([["1/3"], ["2/3"]]);
       expect(JSON.parse(create.mock.calls[1]![0].input[0].content[0].text).item.visibleText).toEqual(["1/3"]);
       expect(JSON.parse(create.mock.calls[2]![0].input[0].content[0].text).item.visibleText).toEqual(["2/3"]);
       expect(result.items.map(item => item.representativeFrame.timestampSeconds)).toEqual([0, 1]);
     }
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+for (const outcome of ["same", "distinct", "no-marker-match", "invalid", "different-representatives", "no-overlap"] as const) it(`reconciles the verified cross-batch desk item only with positive visual evidence (${outcome})`, async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "video-duplicates-"));
+  try {
+    const file = path.join(directory, "frame.jpg"); await writeFile(file, "synthetic");
+    const input = media(file, 25);
+    input.frames = input.frames!.map(frame => ({ ...frame, timestampSeconds: frame.timestampSeconds / 2 }));
+    const first = answer("frame-23", 11.5), second = answer("frame-24", 12);
+    Object.assign(first.items[0]!, { name: "Desk-edge bag hook", function: "Clamp-on hook supports a shopping bag", visibleText: ["2/3"], actions: ["Clamps"], uncertainties: ["Material unclear"] });
+    Object.assign(second.items[0]!, { name: "Desk-edge bag support", function: "Attached over desk; exact use unclear", visibleText: outcome === "no-marker-match" ? [] : ["2/3"], actions: ["Supports bag"], uncertainties: ["Exact use unclear"] });
+    const representativeFrame = { frameId: "frame-23", timestampSeconds: 11.5 };
+    const create = vi.fn().mockResolvedValueOnce({ output_text: JSON.stringify(first) }).mockResolvedValueOnce({ output_text: JSON.stringify(second) });
+    for (const extra of [{ frameId: "frame-22", timestampSeconds: 11 }, { frameId: "frame-24", timestampSeconds: 12 }]) {
+      const secondItem = extra.frameId === "frame-24";
+      const different = secondItem && (outcome === "different-representatives" || outcome === "no-overlap");
+      create.mockResolvedValueOnce({ output_text: JSON.stringify({ supportingFrames: secondItem && outcome === "no-overlap" ? [extra] : [representativeFrame, extra], representativeFrame: different ? extra : representativeFrame, resourceIntent: "none", resourceEvidence: "" }) });
+    }
+    const reconciles = outcome !== "no-marker-match" && outcome !== "no-overlap";
+    const merges = outcome === "same" || outcome === "different-representatives";
+    if (reconciles) create.mockResolvedValueOnce({ output_text: JSON.stringify(outcome === "invalid" ? { sameItem: "yes" } : { sameItem: merges }) });
+    const progress = vi.fn();
+    const result = await new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision").observe(input, "", progress);
+    expect(create).toHaveBeenCalledTimes(reconciles ? 5 : 4);
+    expect(result.items).toHaveLength(merges ? 1 : 2);
+    expect(progress.mock.calls.at(-1)?.[0]).toEqual({ kind: "items", count: result.items.length });
+    if (merges) {
+      expect(result.items[0]).toMatchObject({ name: first.items[0]!.name, function: first.items[0]!.function, actions: ["Clamps", "Supports bag"], visibleText: ["2/3"], uncertainties: ["Material unclear", "Exact use unclear"], representativeFrame });
+      expect(result.items[0]!.supportingFrames.map(frame => frame.frameId)).toEqual(["frame-22", "frame-23", "frame-24"]);
+    }
+    if (reconciles) {
+      const [request, options] = create.mock.calls[4]!;
+      expect(request.model).toBe("vision");
+      expect(request.input[0].content.filter((part: { type: string }) => part.type === "input_image")).toHaveLength(3);
+      expect(options.timeout).toBeLessThanOrEqual(60_000);
+      expect(request.instructions).toContain("two distinct objects may appear in one frame");
+    }
+    if (outcome === "invalid") expect(result.limitations.join(" ")).toContain("could not confirm their identity");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it("caps visual reconciliation at ten calls and keeps unresolved items with a limitation", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "video-duplicate-cap-"));
+  try {
+    const file = path.join(directory, "frame.jpg"); await writeFile(file, "synthetic");
+    const batch = answer();
+    batch.items = Array.from({ length: 6 }, (_, index) => ({ ...answer().items[0]!, name: `Object ${index}`, visibleText: ["2/3"] }));
+    const item = batch.items[0]!;
+    const create = vi.fn().mockResolvedValueOnce({ output_text: JSON.stringify(batch) });
+    for (let index = 0; index < 6; index++) create.mockResolvedValueOnce({ output_text: JSON.stringify({ supportingFrames: item.supportingFrames, representativeFrame: item.representativeFrame, resourceIntent: "none", resourceEvidence: "" }) });
+    create.mockResolvedValue({ output_text: JSON.stringify({ sameItem: false }) });
+    const result = await new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision").observe(media(file, 1), "");
+    expect(create).toHaveBeenCalledTimes(17);
+    expect(result.items).toHaveLength(6);
+    expect(result.limitations.join(" ")).toContain("call or time budget");
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

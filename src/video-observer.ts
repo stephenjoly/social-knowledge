@@ -4,7 +4,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import type { ProcessedMedia, VideoProgressCallback } from "./types.js";
 import { audioObservationSchema, type AudioObservation } from "./audio-observer.js";
-import { VIDEO_OBSERVATION_PLAYBOOK, VIDEO_PLAYBOOK_VERSION, VIDEO_RESOURCE_INTENT_PLAYBOOK, VIDEO_REPRESENTATIVE_PLAYBOOK } from "./video-playbook.js";
+import { VIDEO_OBSERVATION_PLAYBOOK, VIDEO_PLAYBOOK_VERSION, VIDEO_RESOURCE_INTENT_PLAYBOOK, VIDEO_REPRESENTATIVE_PLAYBOOK, VIDEO_DUPLICATE_PLAYBOOK } from "./video-playbook.js";
 import { videoResourceSearchResultSchema } from "./video-resource-search.js";
 
 const frameSchema = z.object({ frameId: z.string().max(40), timestampSeconds: z.number().finite().nonnegative() }).strict();
@@ -20,6 +20,7 @@ const representativeSchema = z.object({
   supportingFrames: z.array(frameSchema).max(9), representativeFrame: frameSchema.nullable(),
   resourceIntent: z.enum(["printable_model", "none"]), resourceEvidence: z.string().max(1000),
 }).strict();
+const duplicateSchema = z.object({ sameItem: z.boolean() }).strict();
 const relevanceSchema = z.object({
   kind: z.enum(["relevant", "unrelated", "mixed", "uncertain"]), explanation: z.string().max(1500),
 }).strict();
@@ -74,11 +75,6 @@ function sectionMarkers(item: VideoUnderstanding["items"][number]): string[] {
     return ordinal <= total && total <= 400 ? [`${ordinal}/${total}`] : [];
   }))];
 }
-function sameSection(left: VideoUnderstanding["items"][number], right: VideoUnderstanding["items"][number]): boolean {
-  const a = sectionMarkers(left), b = sectionMarkers(right);
-  return (!a.length && !b.length) || (a.length === 1 && b.length === 1 && a[0] === b[0]);
-}
-
 /** Chronological, evenly distributed selection; never a front-only truncation. */
 export function observationFrames(media: ProcessedMedia) {
   if (!media.frames?.length) throw new Error("Video observation requires explicit sampled frame timestamps");
@@ -134,7 +130,7 @@ export class VideoObserver implements VisualObserver {
     }
     const items: VideoUnderstanding["items"] = [];
     for (const batch of batches) for (const item of batch.items) {
-      const existing = items.find(candidate => candidate.name.toLowerCase().trim() === item.name.toLowerCase().trim() && sameSection(candidate, item));
+      const existing = items.find(candidate => candidate.name.toLowerCase().trim() === item.name.toLowerCase().trim() && !sectionMarkers(candidate).length && !sectionMarkers(item).length);
       if (existing) {
         existing.supportingFrames.push(...item.supportingFrames);
         existing.actions = [...new Set([...existing.actions, ...item.actions])];
@@ -142,6 +138,8 @@ export class VideoObserver implements VisualObserver {
         existing.uncertainties = [...new Set([...existing.uncertainties, ...item.uncertainties])];
       } else items.push({ ...item, id: `item-${items.length + 1}` });
     }
+    // Numbered entries need visual identity confirmation, even when names match.
+    items.sort((a, b) => Math.min(...a.supportingFrames.map(frame => frame.timestampSeconds)) - Math.min(...b.supportingFrames.map(frame => frame.timestampSeconds)));
     const aggregationWarnings: string[] = [];
     for (const item of items) for (const key of ["actions", "visibleText", "uncertainties"] as const) {
       if (item[key].length > 200) {
@@ -189,6 +187,75 @@ export class VideoObserver implements VisualObserver {
       item.representativeFrame = verified.representativeFrame;
       item.resourceIntent = verified.resourceIntent;
       item.resourceEvidence = verified.resourceEvidence;
+    }
+    // Reconcile only the observed boundary failure: one explicit section marker
+    // and overlapping visually verified frames. These are candidates,
+    // never sufficient evidence of identity by themselves.
+    let reconciliationCalls = 0;
+    reconciliation: for (let first = 0; first < items.length; first++) {
+      const left = items[first]!;
+      const leftMarkers = sectionMarkers(left);
+      if (leftMarkers.length !== 1) continue;
+      for (let second = first + 1; second < items.length; second++) {
+        const right = items[second]!;
+        const rightMarkers = sectionMarkers(right);
+        if (rightMarkers.length !== 1 || rightMarkers[0] !== leftMarkers[0] ||
+          !left.supportingFrames.some(a => right.supportingFrames.some(b => a.frameId === b.frameId && a.timestampSeconds === b.timestampSeconds))) continue;
+        if (reconciliationCalls >= 10 || Date.now() >= verificationDeadline) {
+          aggregationWarnings.push("Some possible duplicate items were retained because visual reconciliation reached its call or time budget.");
+          break reconciliation;
+        }
+        const unionIds = new Set([...left.supportingFrames, ...right.supportingFrames].map(frame => frame.frameId));
+        const candidateIds = new Set([left.representativeFrame.frameId, right.representativeFrame.frameId]);
+        const others = selected.filter(frame => unionIds.has(frame.frameId) && !candidateIds.has(frame.frameId));
+        const remainingSlots = 9 - candidateIds.size;
+        for (let index = 0; index < Math.min(remainingSlots, others.length); index++)
+          candidateIds.add(others[Math.round(index * (others.length - 1) / Math.max(1, Math.min(remainingSlots, others.length) - 1))]!.frameId);
+        const candidates = selected.filter(frame => candidateIds.has(frame.frameId));
+        const content: OpenAI.Responses.ResponseInputContent[] = [{ type: "input_text", text: JSON.stringify({ items: [left, right] }) }];
+        for (const frame of candidates) {
+          const bytes = await readFile(frame.path);
+          totalBytes += bytes.length;
+          if (!bytes.length || bytes.length > 5 * 1024 * 1024 || totalBytes > 150 * 1024 * 1024) {
+            aggregationWarnings.push("Some possible duplicate items were retained because visual reconciliation reached its image byte budget.");
+            break reconciliation;
+          }
+          content.push({ type: "input_text", text: `FRAME_ID=${frame.frameId} TIMESTAMP_SECONDS=${frame.timestampSeconds}. The next image belongs only to this exact ID.` },
+            { type: "input_image", image_url: `data:image/jpeg;base64,${bytes.toString("base64")}`, detail: "high" });
+        }
+        const remaining = verificationDeadline - Date.now();
+        if (remaining <= 0) {
+          aggregationWarnings.push("Some possible duplicate items were retained because visual reconciliation reached its time budget.");
+          break reconciliation;
+        }
+        reconciliationCalls++;
+        let sameItem = false;
+        try {
+          const response = await this.client().responses.create({ model: this.model, store: false,
+            instructions: VIDEO_DUPLICATE_PLAYBOOK, input: [{ role: "user", content }], max_output_tokens: 200,
+            text: { format: zodTextFormat(duplicateSchema, "video_duplicate_reconciliation") },
+          }, { timeout: Math.min(60_000, remaining), maxRetries: 0 });
+          if (!response.output_text || response.status === "incomplete") throw new Error("Incomplete reconciliation");
+          sameItem = duplicateSchema.parse(JSON.parse(response.output_text)).sameItem;
+        } catch {
+          aggregationWarnings.push("Possible duplicate items were retained because visual reconciliation could not confirm their identity.");
+          continue;
+        }
+        if (!sameItem) continue;
+        const details = {
+          actions: [...new Set([...left.actions, ...right.actions])],
+          visibleText: [...new Set([...left.visibleText, ...right.visibleText])],
+          uncertainties: [...new Set([...left.uncertainties, ...right.uncertainties])],
+        };
+        if (Object.values(details).some(values => values.length > 200)) {
+          aggregationWarnings.push("Confirmed duplicate items were retained separately to preserve details exceeding the merged item budget.");
+          continue;
+        }
+        Object.assign(left, details);
+        left.supportingFrames = selected.filter(frame => unionIds.has(frame.frameId)).map(({ frameId, timestampSeconds }) => ({ frameId, timestampSeconds }));
+        items.splice(second, 1);
+        second--;
+      }
     }
     onProgress?.({ kind: "items", count: items.length });
     const kinds = new Set(batches.map(batch => batch.transcriptRelevance.kind));

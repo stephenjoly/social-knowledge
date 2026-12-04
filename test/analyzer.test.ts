@@ -98,3 +98,27 @@ it("routes observations as text and preserves items without external discovery",
   expect(JSON.stringify(request)).not.toContain("Unrelated lyrics");
   expect(JSON.stringify(request)).toContain("Omitted from summary context");
 });
+
+it.each([
+  ["same names", ["Desk hook", "Desk hook"]],
+  ["overlapping names", ["Phone stand", "Stand"]],
+  ["more than eight items", Array.from({ length: 10 }, (_, index) => `Holder ${index}`)],
+])("preserves all grounded functions with %s", async (_label, names) => {
+  const { VIDEO_PLAYBOOK_VERSION } = await import("../src/video-playbook.js");
+  const items = names.map((name, index) => {
+    const frame = { frameId: `frame-${index}`, timestampSeconds: index };
+    return { id: `item-${index}`, name, function: `Distinct function ${index}.`, actions: [], visibleText: [`${index + 1}/${names.length}`], supportingFrames: [frame], representativeFrame: frame, uncertainties: [], resourceIntent: "none" as const, resourceEvidence: "" };
+  });
+  const observation: import("../src/video-observer.js").VideoUnderstanding = {
+    version: 1, playbookVersion: VIDEO_PLAYBOOK_VERSION,
+    coverage: { mode: "complete_retained", retainedFrameCount: names.length, observedFrameCount: names.length, sampledTimestamps: names.map((_, i) => i), durationSeconds: names.length, warnings: [] },
+    items, transcriptRelevance: { kind: "unrelated", explanation: "Music", basis: "cross_modal_inference" },
+    audio: { kind: "music_only", description: "Music", basis: "audio_model", sampledRanges: [] }, representativeTimestampSeconds: 0, limitations: [],
+  };
+  const create = vi.fn().mockResolvedValue({ output_text: JSON.stringify({ title: "Inventory", synopsis: "Several items.", whyUseful: null, takeaways: ["Synthetic overview", `${names[0]} is not supplied.`], topics: [], entities: [], recommendations: [], claimsNeedingVerification: [], evidence: [], classification: { primaryDomain: "Other", country: null, city: null, subcategory: "Other", secondaryTopics: [], confidence: 0.5 } }) });
+  const media = { framePaths: ["private-path"], frames: [{ path: "private-path", timestampSeconds: 0 }], metadata: { comments: [], webpageUrl: "https://instagram.com/reel/test", uploader: null, description: null } } as unknown as ProcessedMedia;
+  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "", null);
+  for (const item of items) expect(result.takeaways.join("\n")).toContain(`${item.name}: ${item.function}`);
+  expect(result.takeaways).toHaveLength(Math.min(names.length + 1, 8));
+  expect(result.takeaways.join("\n")).not.toContain("not supplied");
+});
