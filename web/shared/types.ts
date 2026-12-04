@@ -38,6 +38,7 @@ export type Capture = {
     entities: Array<{
       name: string;
       type: string;
+      confidence?: number;
       location: string | null;
       description: string | null;
     }>;

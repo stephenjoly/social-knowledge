@@ -248,3 +248,11 @@ with `scripts/sync-landing-site.mjs`.
 Video captures examine timestamped images as well as the transcript. Demonstrated objects, actions and readable labels inform the title and takeaways. Unrelated background lyrics are excluded from the knowledge brief while the original transcript remains available. Relevant narration is retained even when a video is a talking head or static scene. Audio classification reports uncertainty when unavailable.
 
 Automatic similar-print search is out of scope. Creator bio/source-link retrieval is deferred; the summary may retain a source-supported direction to the creator’s bio. Existing captures require explicit reanalysis; a release does not silently rewrite the archive. Frame sampling and long-video coverage have limits described in [video operations](video-understanding.md).
+
+### Copying one capture
+
+The opened note’s Copy menu offers Summary, Transcript, Brief for AI, and All
+data (JSON). Each format includes the original source URL. The transcript
+places any saved translation before the original. The Markdown brief groups
+archive analysis separately from quoted source material. JSON includes saved
+content and media metadata. Clipboard formatting happens in the browser.
