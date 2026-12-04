@@ -1,9 +1,8 @@
 import OpenAI from "openai";
 import { z } from "zod";
 import type { AppConfig } from "./config.js";
-import type { AnalysisResult, ProcessedMedia } from "./types.js";
+import type { AnalysisResult, ProcessedMedia, VideoProgressCallback } from "./types.js";
 import { videoUnderstandingSchema, type VisualObserver, type VideoUnderstanding } from "./video-observer.js";
-import { videoResourceSearchResultSchema, type ResourceSearch } from "./video-resource-search.js";
 import { VIDEO_SUMMARY_PLAYBOOK } from "./video-playbook.js";
 import { libraryDomains, librarySubcategories } from "./library.js";
 
@@ -104,14 +103,14 @@ export class Analyzer {
   constructor(
     private readonly client: OpenAI,
     private readonly config: AppConfig,
-    private readonly options: { observer?: VisualObserver; resourceSearch?: ResourceSearch } = {},
+    private readonly options: { observer?: VisualObserver } = {},
   ) {}
 
-  async analyze(media: ProcessedMedia, transcript: string, userNote: string | null): Promise<AnalysisResult> {
+  async analyze(media: ProcessedMedia, transcript: string, userNote: string | null, onProgress?: VideoProgressCallback): Promise<AnalysisResult> {
     let videoUnderstanding: VideoUnderstanding | undefined;
     if ((media.frames?.length ?? 0) > 0 || media.framePaths.length > 0) {
       if (!this.options.observer) throw new Error("Video frames require a configured visual observer");
-      videoUnderstanding = videoUnderstandingSchema.parse(await this.options.observer.observe(media, transcript));
+      videoUnderstanding = videoUnderstandingSchema.parse(await this.options.observer.observe(media, transcript, onProgress));
     }
     const comments = media.metadata.comments
       .map((comment) => `${comment.isPinned ? "[pinned] " : ""}${comment.author ?? "unknown"}: ${comment.text}`)
@@ -161,7 +160,7 @@ export class Analyzer {
     if (response.status === "incomplete") throw new Error("Analysis model returned incomplete output");
     const result = analysisSchema.parse(JSON.parse(response.output_text));
     if (videoUnderstanding) {
-      // Model-page links are supplied only by the separately validated retrieval step.
+      // External discovery is out of scope; do not invent resource URLs.
       result.recommendations = result.recommendations.filter(text => !/https?:\/\//i.test(text));
       const timestamps = new Set(videoUnderstanding.coverage.sampledTimestamps);
       if (result.evidence.some(evidence => evidence.source === "frame" && (evidence.timestampSeconds === null || !timestamps.has(evidence.timestampSeconds))))
@@ -169,18 +168,15 @@ export class Analyzer {
       for (const item of videoUnderstanding.items) {
         result.evidence.push({ claim: item.name + ": " + item.function, source: "frame", timestampSeconds: item.representativeFrame.timestampSeconds, quote: null });
         const takeaway = item.name + ": " + item.function;
-        if (!result.takeaways.some(text => text.toLowerCase().includes(item.name.toLowerCase()))) {
+        // A name mentioned in an absence claim is not positive item coverage.
+        result.takeaways = result.takeaways.filter(text => !text.toLowerCase().includes(item.name.toLowerCase()));
+        if (!result.takeaways.includes(takeaway)) {
           if (result.takeaways.length < 8) result.takeaways.push(takeaway);
           else result.takeaways[7] += " " + takeaway;
         }
       }
-      if (this.options.resourceSearch) {
-        try { videoUnderstanding.resources = videoResourceSearchResultSchema.parse(await this.options.resourceSearch.search(videoUnderstanding)); }
-        catch { videoUnderstanding.resources = { status: "unavailable", message: "Resource search unavailable; core visual analysis retained.", resources: [] }; }
-        for (const resource of videoUnderstanding.resources.resources)
-          result.recommendations.push("Similar design for " + (videoUnderstanding.items.find(item => item.id === resource.itemId)?.name ?? "observed item") + ": " + resource.title + " — " + resource.url + " (exact match and file availability unverified)");
-      }
       result.claimsNeedingVerification.push(...videoUnderstanding.coverage.warnings);
+      onProgress?.({ kind: "summary" });
     }
     return { ...result, ...(videoUnderstanding ? { videoUnderstanding } : {}) };
   }

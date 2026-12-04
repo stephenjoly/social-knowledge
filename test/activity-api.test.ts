@@ -118,6 +118,39 @@ describe("Activity API", () => {
     return { app, store, owner, cookie: cookie! };
   }
 
+  it("projects controlled video milestones without leaking raw tokens or diagnostics", async () => {
+    const { app, store, owner, cookie } = await signedInApp();
+    const job = createJob(store, owner.id, "video-progress");
+    for (const message of ["video_frames:70:52:4", "video_observation:52:52", "video_audio:music_only", "video_items:3", "video_summary:ready", "video_items:3 /private/model-output", "video_frames:1:2:4"])
+      store.addEvent(job.id, "analyzing", message);
+    const detail = await app.inject({ method: "GET", url: `/api/v1/jobs/${job.id}`, headers: { cookie } });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().events.slice(1).map((event: { message: string | null }) => event.message)).toEqual([
+      "Video frames: sampled 70, retained 52 at 4 fps", "Video observation: 52 of 52 frames observed",
+      "Video audio: music only", "Video knowledge: 3 grounded items", "Video summary ready", null, null,
+    ]);
+    expect(detail.body).not.toContain("video_");
+    expect(detail.body).not.toContain("/private/");
+  });
+
+  it("preserves overall run history across manual retry counter resets", async () => {
+    const { app, store, owner, cookie } = await signedInApp();
+    const job = createJob(store, owner.id, "manual-run-reset");
+    expect(store.claimNext()?.attempts).toBe(1);
+    store.fail(job.id, {
+      code: "processing_failed", title: "Media processing failed",
+      message: "Media could not be processed.", diagnostic: "controlled test failure",
+    }, 1);
+    expect(store.retry(job.id)).toBe(true);
+    expect(store.get(job.id)?.attempts).toBe(0);
+    expect(store.claimNext()?.attempts).toBe(1);
+    store.setStatus(job.id, "writing");
+    const detail = await app.inject({ method: "GET", url: `/api/v1/jobs/${job.id}`, headers: { cookie } });
+    expect(detail.json().job.attempts).toBe(1);
+    expect(detail.json().events.at(-1)).toMatchObject({ label: "Saving capture", attempt: 2 });
+    expect(detail.json().events.filter((event: { status: string }) => event.status === "writing")).toHaveLength(1);
+  });
+
   it("projects a safe owner-scoped, exact stage timeline and retains retry history", async () => {
     const { app, store, owner, cookie } = await signedInApp();
     const other = store.createUser("activity-other", "hash");

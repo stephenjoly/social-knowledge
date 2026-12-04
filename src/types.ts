@@ -113,7 +113,16 @@ export interface ProcessedMedia extends DownloadResult {
   framePaths: string[];
   /** Actual sampled timestamps, retained with image paths through analysis. */
   frames?: Array<{ path: string; timestampSeconds: number }>;
+  sampling?: { framesPerSecond: number; sampledFrameCount: number; retainedFrameCount: number };
 }
+
+/** Bounded progress data only; never model text or source material. */
+export type VideoProgress =
+  | { kind: "observation"; completed: number; total: number }
+  | { kind: "audio"; classification: "music_only" | "speech" | "speech_with_music" | "silence" | "unknown" }
+  | { kind: "items"; count: number }
+  | { kind: "summary" };
+export type VideoProgressCallback = (progress: VideoProgress) => void;
 
 export interface EvidenceItem {
   claim: string;

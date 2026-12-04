@@ -190,7 +190,9 @@ export class MediaProcessor {
     let reference: RgbRaster | undefined;
     let representativeQuality = 0;
     let totalBytes = 0;
-    const count = Math.ceil(duration);
+    const framesPerSecond = duration <= 120 ? 2 : 1;
+    const count = Math.ceil(duration * framesPerSecond);
+    const samplesPerBatch = FRAME_BATCH_SECONDS * framesPerSecond;
     // Unique scratch prevents an interrupted extraction's files being adopted on retry.
     const scratch = await mkdtemp(
       path.join(download.workDir, ".frame-scratch-"),
@@ -202,17 +204,21 @@ export class MediaProcessor {
       return readFile(file);
     };
     try {
-      for (let start = 0; start < count; start += FRAME_BATCH_SECONDS) {
+      for (let start = 0; start < count; start += samplesPerBatch) {
         const batch = path.join(scratch, String(start));
         await mkdir(batch);
-        const batchCount = Math.min(FRAME_BATCH_SECONDS, count - start);
+        const batchCount = Math.min(samplesPerBatch, count - start);
         await run(
           "ffmpeg",
           sampleBatchArgs({
             videoPath: download.videoPath,
             outputDir: batch,
-            startSeconds: start,
-            durationSeconds: Math.min(FRAME_BATCH_SECONDS, duration - start),
+            startSeconds: start / framesPerSecond,
+            durationSeconds: Math.min(
+              FRAME_BATCH_SECONDS,
+              duration - start / framesPerSecond,
+            ),
+            framesPerSecond,
             sampleCount: batchCount,
           }),
         );
@@ -240,10 +246,11 @@ export class MediaProcessor {
             await boundedRead(rasterPath, MAX_RASTER_BYTES),
           );
           const size = (await boundedRead(jpg, 5 * 1024 * 1024)).length;
-          // Sampling-grid seconds relative to video start, not native-frame PTS or retained-list index.
-          const timestampSeconds = start + index;
+          // Global integer sample indices keep timestamps exact across batches.
+          const sampleIndex = start + index;
+          const timestampSeconds = sampleIndex / framesPerSecond;
           const anchor =
-            timestampSeconds % 10 === 0 || timestampSeconds === count - 1;
+            sampleIndex % samplesPerBatch === 0 || sampleIndex === count - 1;
           const duplicate = reference && areNearDuplicate(reference, raster);
           const quality = frameQuality(raster);
           const last = frames.at(-1);
@@ -264,7 +271,7 @@ export class MediaProcessor {
               throw new Error("Retained video frames exceed total byte limit");
             const target = path.join(
               framesDir,
-              `${String(timestampSeconds).padStart(6, "0")}.jpg`,
+              `${String(sampleIndex).padStart(6, "0")}.jpg`,
             );
             await rename(jpg, target);
             selectedPaths.add(target);
@@ -292,6 +299,11 @@ export class MediaProcessor {
       audioPath,
       framePaths,
       frames,
+      sampling: {
+        framesPerSecond,
+        sampledFrameCount: count,
+        retainedFrameCount: frames.length,
+      },
       thumbnailPath: selectThumbnailPath(download.thumbnailPath, framePaths),
     };
   }

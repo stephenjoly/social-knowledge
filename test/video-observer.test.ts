@@ -4,7 +4,7 @@ import path from "node:path";
 import type OpenAI from "openai";
 import { describe, it, expect, vi } from "vitest";
 import type { ProcessedMedia } from "../src/types.js";
-import { VideoObserver, observationFrames } from "../src/video-observer.js";
+import { VideoObserver, observationFrames, videoUnderstandingSchema } from "../src/video-observer.js";
 import { VIDEO_PLAYBOOK_VERSION } from "../src/video-playbook.js";
 
 function media(framePath: string, count: number): ProcessedMedia {
@@ -26,7 +26,34 @@ describe("VideoObserver", () => {
       const client = vi.fn(() => ({ responses: { create } }) as unknown as OpenAI);
       const observer = new VideoObserver(client, "vision", { audioObserver: { observe: async () => audio } });
       expect(client).not.toHaveBeenCalled();
-      const result = await observer.observe(media(file, 25), "Unrelated song");
+      const input = media(file, 25);
+      input.sampling = { framesPerSecond: 2, sampledFrameCount: 50, retainedFrameCount: 25 };
+      const progress = vi.fn();
+      const callCounts: number[] = [];
+      const result = await observer.observe(input, "Unrelated song", event => { progress(event); callCounts.push(create.mock.calls.length); });
+      expect(progress.mock.calls.map(([event]) => event)).toEqual([
+        { kind: "audio", classification: "music_only" },
+        { kind: "observation", completed: 24, total: 25 },
+        { kind: "observation", completed: 25, total: 25 },
+        { kind: "items", count: 1 },
+      ]);
+      expect(callCounts).toEqual([0, 1, 2, 3]);
+      expect(result.sampling).toEqual(input.sampling);
+      const { sampling: _sampling, ...stored } = result;
+      const url = "https://www.printables.com/model/123-synthetic";
+      const resources = { status: "found", message: "Archived discovery", resources: [{ itemId: "item-1", title: "Synthetic", url, match: "similar", query: "synthetic", retrievedAt: "2026-12-01T00:00:00Z", sources: [{ url, title: "Synthetic" }] }] };
+      const legacy = videoUnderstandingSchema.parse({ ...stored, playbookVersion: "video-understanding/1", resources });
+      expect(legacy.sampling).toBeUndefined();
+      expect(legacy.resources).toEqual(resources);
+      for (const sampling of [
+        { ...input.sampling, framesPerSecond: 0 },
+        { ...input.sampling, framesPerSecond: Infinity },
+        { ...input.sampling, framesPerSecond: 121 },
+        { ...input.sampling, sampledFrameCount: 24 },
+        { ...input.sampling, sampledFrameCount: 50.5 },
+        { ...input.sampling, sampledFrameCount: Number.MAX_SAFE_INTEGER + 1 },
+        { ...input.sampling, retainedFrameCount: 24 },
+      ]) expect(videoUnderstandingSchema.safeParse({ ...result, sampling }).success).toBe(false);
       expect(result.playbookVersion).toBe(VIDEO_PLAYBOOK_VERSION);
       expect(result.coverage.observedFrameCount).toBe(25);
       expect(result.coverage.sampledTimestamps).toContain(24);
@@ -87,7 +114,9 @@ it("fails when the separate visual pass cannot verify any representative", async
     const file = path.join(directory, "frame.jpg"); await writeFile(file, "synthetic");
     const create = vi.fn().mockResolvedValueOnce({ output_text: JSON.stringify(answer()) })
       .mockResolvedValueOnce({ output_text: JSON.stringify({ supportingFrames: [], representativeFrame: null, resourceIntent: "none", resourceEvidence: "" }) });
-    await expect(new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision").observe(media(file, 1), "")).rejects.toThrow("could not be visually verified");
+    const progress = vi.fn();
+    await expect(new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision").observe(media(file, 1), "", progress)).rejects.toThrow("could not be visually verified");
+    expect(progress.mock.calls.map(([event]) => event.kind)).toEqual(["audio", "observation"]);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -133,5 +162,27 @@ it("reports bounded detail selection when repeated item observations exceed the 
     expect(result.items[0]?.actions[0]).toBe("Action 0");
     expect(result.items[0]?.actions.at(-1)).toBe("Action 219");
     expect(result.limitations.join(" ")).toContain("details for Demonstrated object were omitted");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+for (const repeatedMarker of [false, true]) it(`preserves same-name numbered sections and merges only matching markers (repeat=${repeatedMarker})`, async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "video-sections-"));
+  try {
+    const file = path.join(directory, "frame.jpg"); await writeFile(file, "synthetic");
+    const first = answer(); first.items[0]!.visibleText = ["1/3"];
+    const second = answer("frame-1", 1); second.items[0]!.visibleText = [repeatedMarker ? "Section 1/3" : "2/3"];
+    const batch = { ...first, items: [...first.items, ...second.items] };
+    const create = vi.fn().mockResolvedValueOnce({ output_text: JSON.stringify(batch) });
+    for (const item of repeatedMarker ? first.items : batch.items)
+      create.mockResolvedValueOnce({ output_text: JSON.stringify({ supportingFrames: item.supportingFrames, representativeFrame: item.representativeFrame, resourceIntent: "none", resourceEvidence: "" }) });
+    const result = await new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision").observe(media(file, 2), "");
+    expect(result.items).toHaveLength(repeatedMarker ? 1 : 2);
+    expect(result.items.map(item => item.id)).toEqual(repeatedMarker ? ["item-1"] : ["item-1", "item-2"]);
+    if (!repeatedMarker) {
+      expect(result.items.map(item => item.visibleText)).toEqual([["1/3"], ["2/3"]]);
+      expect(JSON.parse(create.mock.calls[1]![0].input[0].content[0].text).item.visibleText).toEqual(["1/3"]);
+      expect(JSON.parse(create.mock.calls[2]![0].input[0].content[0].text).item.visibleText).toEqual(["2/3"]);
+      expect(result.items.map(item => item.representativeFrame.timestampSeconds)).toEqual([0, 1]);
+    }
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

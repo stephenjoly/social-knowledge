@@ -15,6 +15,8 @@ import { normalizeFailure } from "./failures.js";
 import type { Translator } from "./translator.js";
 import type { LibraryPublisher } from "./library-publisher.js";
 import type { AiProviderService } from "./ai-providers.js";
+import { safeVideoProgressMessage } from "./activity.js";
+import type { JobStatus } from "./types.js";
 
 export function videoMimeType(videoPath: string) {
   switch (path.extname(videoPath).toLowerCase()) {
@@ -130,6 +132,12 @@ export class JobWorker {
           status: "processing",
         });
         const media = await this.services.processor.process(download);
+        const progress = (status: JobStatus, message: string) => {
+          if (!safeVideoProgressMessage(message)) throw new Error("Invalid video progress event");
+          this.services.store.addEvent(job.id, status, message);
+          this.services.events.publish("job", { id: job.id, status });
+        };
+        if (media.sampling) progress("processing", `video_frames:${media.sampling.sampledFrameCount}:${media.sampling.retainedFrameCount}:${media.sampling.framesPerSecond}`);
         let transcript = "";
         let sourceLanguage: string | null = null;
         let translatedTranscript: string | null = null;
@@ -177,6 +185,14 @@ export class JobWorker {
           media,
           translatedTranscript || transcript,
           job.userNote,
+          event => {
+            switch (event.kind) {
+              case "observation": progress("analyzing", `video_observation:${event.completed}:${event.total}`); break;
+              case "audio": progress("analyzing", `video_audio:${event.classification}`); break;
+              case "items": progress("analyzing", `video_items:${event.count}`); break;
+              case "summary": progress("analyzing", "video_summary:ready"); break;
+            }
+          },
         );
         this.services.store.setDisplayTitle(job.id, analysis.title);
         const representative = media.frames?.find(

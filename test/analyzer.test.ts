@@ -72,7 +72,7 @@ it("fails closed when frames have no observer", async () => {
   expect(create).not.toHaveBeenCalled();
 });
 
-it("routes observations as text, preserves items and retains summary on search failure", async () => {
+it("routes observations as text and preserves items without external discovery", async () => {
   const { VIDEO_PLAYBOOK_VERSION } = await import("../src/video-playbook.js");
   const frame = { frameId: "frame-0", timestampSeconds: 4 };
   const observation: import("../src/video-observer.js").VideoUnderstanding = {
@@ -82,11 +82,14 @@ it("routes observations as text, preserves items and retains summary on search f
     transcriptRelevance: { kind: "unrelated", explanation: "Singing differs from objects", basis: "cross_modal_inference" },
     audio: { kind: "music_only", description: "Singing", basis: "audio_model", sampledRanges: [] }, representativeTimestampSeconds: 4, limitations: [],
   };
-  const create = vi.fn().mockResolvedValue({ output_text: JSON.stringify({ title: "Useful demonstration", synopsis: "A demonstration of a holder.", whyUseful: null, takeaways: ["A load is secured."], topics: [], entities: [], recommendations: [], claimsNeedingVerification: [], evidence: [], classification: { primaryDomain: "Other", country: null, city: null, subcategory: "Other", secondaryTopics: [], confidence: 0.5 } }) });
+  const create = vi.fn().mockResolvedValue({ output_text: JSON.stringify({ title: "Useful demonstration", synopsis: "A demonstration of a holder.", whyUseful: null, takeaways: ["Useful holder is not shown."], topics: [], entities: [], recommendations: [], claimsNeedingVerification: [], evidence: [], classification: { primaryDomain: "Other", country: null, city: null, subcategory: "Other", secondaryTopics: [], confidence: 0.5 } }) });
   const media = { framePaths: ["private-path"], frames: [{ path: "private-path", timestampSeconds: 4 }], metadata: { comments: [], webpageUrl: "https://instagram.com/reel/test", uploader: null, description: null } } as unknown as ProcessedMedia;
-  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation }, resourceSearch: { search: async () => { throw new Error("timeout"); } } }).analyze(media, "Unrelated lyrics", null);
-  expect(result.videoUnderstanding?.resources?.status).toBe("unavailable");
+  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "Unrelated lyrics", null);
+  expect(result.videoUnderstanding?.resources).toBeUndefined();
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(create.mock.calls[0]?.[0]).not.toHaveProperty("tools");
   expect(result.takeaways).toContain("Useful holder: Holds a load");
+  expect(result.takeaways).not.toContain("Useful holder is not shown.");
   expect(result.evidence).toContainEqual({ claim: "Useful holder: Holds a load", source: "frame", timestampSeconds: 4, quote: null });
   const request = create.mock.calls[0]?.[0];
   expect(request.input[0].content.every((part: { type: string }) => part.type === "input_text")).toBe(true);

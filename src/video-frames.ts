@@ -95,7 +95,7 @@ export function parsePpm(data: Uint8Array): RgbRaster {
  * Conservative noise tolerance, not semantic equality: <=8 in EVERY RGB channel,
  * global mean <=0.5/channel and every 16x16 tile <=1/channel. One high-contrast
  * pixel vetoes suppression (including color-only text/action changes). Changes
- * below these limits or absent on the 1-second grid cannot be guaranteed visible.
+ * below these limits or absent on the sampling grid cannot be guaranteed visible.
  */
 export function areNearDuplicate(a: RgbRaster, b: RgbRaster): boolean {
   if (a.width !== b.width || a.height !== b.height) return false;
@@ -145,10 +145,11 @@ export function sampleBatchArgs(input: {
   startSeconds: number;
   durationSeconds: number;
   sampleCount: number;
+  framesPerSecond: number;
 }): string[] {
   // ffmpeg normalizes native start_time and -ss already; resetting STARTPTS here
   // would shift sparse VFR frames after a seek and silently mislabel their times.
-  const filter = `fps=1:start_time=0:round=up:eof_action=pass,scale=w='min(${MAX_FRAME_EDGE},iw)':h='min(${MAX_FRAME_EDGE},ih)':force_original_aspect_ratio=decrease,split[jpeg][rgb]`;
+  const filter = `fps=${input.framesPerSecond}:start_time=0:round=up:eof_action=pass,scale=w='min(${MAX_FRAME_EDGE},iw)':h='min(${MAX_FRAME_EDGE},ih)':force_original_aspect_ratio=decrease,split[jpeg][rgb]`;
   return [
     "-hide_banner",
     "-loglevel",

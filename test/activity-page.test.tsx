@@ -98,6 +98,24 @@ function render(overrides: Partial<ActivityViewProps> = {}) {
 }
 
 describe("Activity page", () => {
+  it("labels saving as an overall job run and counts manual retry requests", () => {
+    const saving = { ...job("saving", "writing", { active: "saved" }), attempts: 1 };
+    const html = render({
+      jobs: [saving], selectedJobId: saving.id,
+      jobDetails: { job: saving, events: [
+        event({ id: "first", status: "failed", attempt: 1 }),
+        event({ id: "retry", attempt: 2, message: "Manual retry requested" }),
+        event({ id: "saving", status: "writing", attempt: 2 }),
+      ] },
+    });
+    expect(html).toContain("Saving capture · Overall job run 2");
+    expect(html).toContain("Includes previous job runs");
+    expect(html).toContain("Manual retries requested in these logs: 1");
+    expect(html).not.toContain("attempt 2");
+    expect(html).not.toContain("Download attempts");
+    expect(html).not.toContain("Manual retry requested · Manual retry requested");
+  });
+
   it("shows the four live counts from ActivityCounts", () => {
     const html = render({
       counts: { active: 2, queued: 1, failed: 1, savedToday: 6, recentEvents: 9 },
@@ -162,6 +180,15 @@ describe("Activity page", () => {
 });
 
 describe("Activity helpers", () => {
+  it("renders only validated milestone display copy and removes duplicate messages", () => {
+    expect(safeActivityEvent(event({ status: "analyzing", message: "Video knowledge: 3 grounded items" }))?.message)
+      .toBe("Video knowledge: 3 grounded items");
+    for (const message of ["Video knowledge: 99999 grounded items", "Video summary ready /private/model.txt", "video_items:3"])
+      expect(safeActivityEvent(event({ status: "analyzing", message }))?.message).toBeNull();
+    expect(safeActivityEvent(event({ message: "Manual retry requested" }))?.message).toBeNull();
+    expect(safeActivityEvent(event({ label: "untrusted label", message: "Queued" }))?.label).toBe("Queued");
+  });
+
   it("labels sources without exposing more than host and path", () => {
     expect(sourceLabel("https://www.instagram.com/reel/abc/")).toBe("Instagram reel");
     expect(sourceLabel("https://www.facebook.com/share/r/abc/")).toBe("Facebook");

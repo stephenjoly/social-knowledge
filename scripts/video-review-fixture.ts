@@ -11,18 +11,18 @@ export const videoReviewAccount = { username: "video-review-pr86", password: "Sy
 
 /** Hand-authored synthetic presentation fixture; never evidence of model accuracy. */
 export async function seedVideoReviewFixture(store: JobStore, config: AppConfig) {
-  const user = store.createUser(videoReviewAccount.username, await hash(videoReviewAccount.password));
+  const user = store.getUserByUsername(videoReviewAccount.username) ??
+    store.createUser(videoReviewAccount.username, await hash(videoReviewAccount.password));
   const sourceUrl = "https://www.facebook.com/reel/synthetic-video-review";
   const { job } = store.createOrGet({ ownerUserId: user.id, sourceUrl, normalizedUrl: sourceUrl,
     sourceHash: normalizeSubmissionUrl(sourceUrl).hash, userNote: "Synthetic review fixture" });
   const analysis: AnalysisResult = {
     title: "Three useful bag accessories — synthetic demo",
     synopsis: "A synthetic demonstration note covering a bottle clip, desk bag hook, and shopping-bag carrier. The soundtrack is background music; its lyrics do not explain the objects.",
-    whyUseful: "Compare three ways to carry or hang bags and a bottle. Resource links are similar designs, not verified originals from a video.",
+    whyUseful: "Compare three ways to carry or hang bags and a bottle.",
     takeaways: ["A quick-release bottle clip attaches a bottle to a backpack.", "A screw clamp holds a bag hook against the edge of a desk.", "A carrying handle gathers several shopping-bag handles into one grip."],
     topics: ["3D printing", "bags", "useful accessories"], entities: [],
-    recommendations: ["Similar design for a desk hook: https://www.printables.com/model/851441-desk-or-table-basket-with-optional-hook — inspect dimensions and assembly before printing; the original design is unconfirmed.",
-      "Similar design for carrying bags: https://www.printables.com/model/976856-grocery-bag-carrier-handle-doubled — compare the model with your requirements; this is not an exact-match claim."],
+    recommendations: [],
     claimsNeedingVerification: [],
     evidence: [
       { claim: "Bottle clip attached to backpack (synthetic example).", source: "frame", timestampSeconds: 4, quote: null },

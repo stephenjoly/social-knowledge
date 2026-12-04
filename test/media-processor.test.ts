@@ -72,10 +72,13 @@ function runner(
     if (ppm.endsWith(".ppm") && !options.empty) {
       const count = Number(args.at(-2));
       const start = Number(args[args.indexOf("-ss") + 1]);
+      const fps = Number(
+        args[args.indexOf("-filter_complex") + 1]!.match(/fps=(\d+)/)![1],
+      );
       const jpg = args.find((arg) => arg.endsWith(".jpg"))!;
       for (let i = 1; i <= (options.partial ? count - 1 : count); i++) {
         const name = String(i).padStart(6, "0");
-        const value = options.values?.[start + i - 1] ?? 100;
+        const value = options.values?.[start * fps + i - 1] ?? 100;
         await writeFile(
           ppm.replace("%06d", name),
           options.malformed
@@ -95,7 +98,10 @@ function runner(
 }
 describe("media processor", () => {
   it("chooses a sharper near-duplicate within a run without moving its first anchor", async () => {
-    const base = runner({ duration: 4, values: [100, 150, 150, 150] });
+    const base = runner({
+      duration: 4,
+      values: [100, 150, 150, 150, 150, 150, 150, 150],
+    });
     const run = async (command: string, args: string[]) => {
       const result = await base(command, args);
       const output = args.at(-1)!;
@@ -109,7 +115,26 @@ describe("media processor", () => {
     };
     const result = await new MediaProcessor(run).process(await fixture());
     expect(result.frames?.map((frame) => frame.timestampSeconds)).toEqual([
-      0, 2, 3,
+      0, 1, 3.5,
+    ]);
+  });
+
+  it("retains a tiny high-contrast change at a fractional timestamp", async () => {
+    const base = runner({ duration: 3 });
+    const run = async (command: string, args: string[]) => {
+      const result = await base(command, args);
+      const output = args.at(-1)!;
+      if (output.endsWith(".ppm")) {
+        const target = output.replace("%06d", "000003");
+        const data = await readFile(target);
+        data[data.length - 1] = 120;
+        await writeFile(target, data);
+      }
+      return result;
+    };
+    const result = await new MediaProcessor(run).process(await fixture());
+    expect(result.frames!.map((frame) => frame.timestampSeconds)).toEqual([
+      0, 1, 1.5, 2.5,
     ]);
   });
 
@@ -139,8 +164,13 @@ describe("media processor", () => {
       run = runner();
     const result = await new MediaProcessor(run).process(download);
     expect(result.audioPath).toBeNull();
+    expect(result.sampling).toEqual({
+      framesPerSecond: 2,
+      sampledFrameCount: 6,
+      retainedFrameCount: 2,
+    });
     expect(result.frames?.map((frame) => frame.timestampSeconds)).toEqual([
-      0, 2,
+      0, 2.5,
     ]);
     expect(result.framePaths).toEqual(
       result.frames?.map((frame) => frame.path),
@@ -150,6 +180,65 @@ describe("media processor", () => {
       "ffmpeg",
     ]);
   });
+  it.each([
+    [0.2, 2, 1, 0],
+    [0.5, 2, 1, 0],
+    [0.51, 2, 2, 0.5],
+    [10.3, 2, 21, 10],
+    [10.6, 2, 22, 10.5],
+    [119.9, 2, 240, 119.5],
+    [120, 2, 240, 119.5],
+    [120.01, 1, 121, 120],
+  ])(
+    "uses the bounded sampling grid for %s seconds",
+    async (duration, fps, count, final) => {
+      const run = runner({ duration });
+      const result = await new MediaProcessor(run).process(await fixture());
+      const times = result.frames!.map((frame) => frame.timestampSeconds);
+      expect(result.sampling).toEqual({
+        framesPerSecond: fps,
+        sampledFrameCount: count,
+        retainedFrameCount: times.length,
+      });
+      expect(times).toEqual([
+        ...new Set([
+          ...Array.from({ length: Math.ceil(duration / 10) }, (_, i) => i * 10),
+          final,
+        ]),
+      ]);
+      expect(new Set(result.framePaths).size).toBe(result.framePaths.length);
+      expect(result.framePaths.at(-1)).toContain(
+        String(count - 1).padStart(6, "0") + ".jpg",
+      );
+      const batches = run.mock.calls.filter(
+        ([command]) => command === "ffmpeg",
+      );
+      expect(batches).toHaveLength(Math.ceil(duration / 10));
+      for (const [index, [, args]] of batches.entries()) {
+        expect(args[args.indexOf("-ss") + 1]).toBe(String(index * 10));
+        expect(Number(args[args.indexOf("-t") + 1])).toBeLessThanOrEqual(10);
+        expect(Number(args.at(-2))).toBe(
+          Math.min(10 * fps, count - index * 10 * fps),
+        );
+        expect(args[args.indexOf("-filter_complex") + 1]).toContain(
+          `fps=${fps}:`,
+        );
+      }
+    },
+  );
+
+  it("preserves fractional changes and recurrence across a ten-second anchor", async () => {
+    const values = Array<number>(24).fill(100);
+    values[19] = 150;
+    values[20] = 150;
+    const result = await new MediaProcessor(
+      runner({ duration: 12, values }),
+    ).process(await fixture());
+    expect(result.frames!.map((frame) => frame.timestampSeconds)).toEqual([
+      0, 9.5, 10, 10.5, 11.5,
+    ]);
+  });
+
   it("extracts confirmed audio", async () => {
     const download = await fixture(),
       run = runner({ audio: true });

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
-import type { ProcessedMedia } from "./types.js";
+import type { ProcessedMedia, VideoProgressCallback } from "./types.js";
 import { audioObservationSchema, type AudioObservation } from "./audio-observer.js";
 import { VIDEO_OBSERVATION_PLAYBOOK, VIDEO_PLAYBOOK_VERSION, VIDEO_RESOURCE_INTENT_PLAYBOOK, VIDEO_REPRESENTATIVE_PLAYBOOK } from "./video-playbook.js";
 import { videoResourceSearchResultSchema } from "./video-resource-search.js";
@@ -32,8 +32,14 @@ const batchItemSchema = videoItemSchema.extend({
   uncertainties: z.array(z.string().max(500)).max(20),
 });
 const batchSchema = z.object({ items: z.array(batchItemSchema).max(40), transcriptRelevance: relevanceSchema, limitations: z.array(z.string().max(500)).max(30) }).strict();
+const samplingSchema = z.object({
+  framesPerSecond: z.number().finite().positive().max(120),
+  sampledFrameCount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  retainedFrameCount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+}).strict();
 export const videoUnderstandingSchema = z.object({
-  version: z.literal(1), playbookVersion: z.literal(VIDEO_PLAYBOOK_VERSION),
+  version: z.literal(1), playbookVersion: z.enum(["video-understanding/1", VIDEO_PLAYBOOK_VERSION]),
+  sampling: samplingSchema.optional(),
   coverage: z.object({ mode: z.enum(["complete_retained", "sampled_overview"]), retainedFrameCount: z.number().int().positive(), observedFrameCount: z.number().int().positive().max(240), sampledTimestamps: z.array(z.number().finite().nonnegative()).min(1).max(240), durationSeconds: z.number().finite().nonnegative().nullable(), warnings: z.array(z.string().max(1000)).max(20) }).strict(),
   items: z.array(videoItemSchema).max(400),
   transcriptRelevance: relevanceSchema.extend({ explanation: z.string().max(15_009), basis: z.literal("cross_modal_inference") }).strict(),
@@ -43,6 +49,7 @@ export const videoUnderstandingSchema = z.object({
   const timestamps = new Set(value.coverage.sampledTimestamps);
   const fail = (message: string) => context.addIssue({ code: z.ZodIssueCode.custom, message });
   if (value.coverage.observedFrameCount !== value.coverage.sampledTimestamps.length || value.coverage.retainedFrameCount < value.coverage.observedFrameCount) fail("Invalid coverage counts");
+  if (value.sampling && (value.sampling.retainedFrameCount !== value.coverage.retainedFrameCount || value.sampling.sampledFrameCount < value.sampling.retainedFrameCount)) fail("Invalid sampling counts");
   if (value.coverage.mode === "sampled_overview" && !value.coverage.warnings.length) fail("Sampled overview requires coverage warning");
   if (!timestamps.has(value.representativeTimestampSeconds)) fail("Overall representative must reference observed timestamp");
   const ids = new Set<string>();
@@ -55,7 +62,22 @@ export const videoUnderstandingSchema = z.object({
   if (value.resources?.resources.some(resource => !ids.has(resource.itemId))) fail("Resource must reference observed item");
 });
 export type VideoUnderstanding = z.infer<typeof videoUnderstandingSchema>;
-export interface VisualObserver { observe(media: ProcessedMedia, transcript: string): Promise<VideoUnderstanding> }
+export interface VisualObserver { observe(media: ProcessedMedia, transcript: string, onProgress?: VideoProgressCallback): Promise<VideoUnderstanding> }
+
+// Only standalone readable section markers qualify. Multiple markers on an item
+// are ambiguous, so they must not establish an identity for name-based merging.
+function sectionMarkers(item: VideoUnderstanding["items"][number]): string[] {
+  return [...new Set(item.visibleText.flatMap(text => {
+    const match = /^(?:section\s+)?([1-9]\d{0,2})\s*\/\s*([1-9]\d{0,2})$/i.exec(text.trim());
+    if (!match) return [];
+    const ordinal = Number(match[1]), total = Number(match[2]);
+    return ordinal <= total && total <= 400 ? [`${ordinal}/${total}`] : [];
+  }))];
+}
+function sameSection(left: VideoUnderstanding["items"][number], right: VideoUnderstanding["items"][number]): boolean {
+  const a = sectionMarkers(left), b = sectionMarkers(right);
+  return (!a.length && !b.length) || (a.length === 1 && b.length === 1 && a[0] === b[0]);
+}
 
 /** Chronological, evenly distributed selection; never a front-only truncation. */
 export function observationFrames(media: ProcessedMedia) {
@@ -73,11 +95,12 @@ export class VideoObserver implements VisualObserver {
   constructor(private readonly client: () => OpenAI, private readonly model: string,
     private readonly options: { audioObserver?: { observe(media: ProcessedMedia): Promise<AudioObservation> } } = {}) {}
 
-  async observe(media: ProcessedMedia, transcript: string): Promise<VideoUnderstanding> {
+  async observe(media: ProcessedMedia, transcript: string, onProgress?: VideoProgressCallback): Promise<VideoUnderstanding> {
     const { selected, retainedCount } = observationFrames(media);
     const audio = audioObservationSchema.parse(this.options.audioObserver ? await this.options.audioObserver.observe(media) : {
       kind: "unknown", description: "Audio classification unavailable.", basis: "unavailable", sampledRanges: [],
     });
+    onProgress?.({ kind: "audio", classification: audio.kind });
     const batches: Array<z.infer<typeof batchSchema>> = [];
     let totalBytes = 0;
     const deadline = Date.now() + 240_000;
@@ -107,10 +130,11 @@ export class VideoObserver implements VisualObserver {
         if (!item.supportingFrames.some(frame => frame.frameId === item.representativeFrame.frameId)) throw new Error("Representative frame must support its item");
       }
       batches.push(batch);
+      onProgress?.({ kind: "observation", completed: offset + frames.length, total: selected.length });
     }
     const items: VideoUnderstanding["items"] = [];
     for (const batch of batches) for (const item of batch.items) {
-      const existing = items.find(candidate => candidate.name.toLowerCase().trim() === item.name.toLowerCase().trim());
+      const existing = items.find(candidate => candidate.name.toLowerCase().trim() === item.name.toLowerCase().trim() && sameSection(candidate, item));
       if (existing) {
         existing.supportingFrames.push(...item.supportingFrames);
         existing.actions = [...new Set([...existing.actions, ...item.actions])];
@@ -139,7 +163,7 @@ export class VideoObserver implements VisualObserver {
       for (let index = 0; index < Math.min(4, supporting.length); index++)
         candidateIds.add(supporting[Math.round(index * (supporting.length - 1) / Math.max(1, Math.min(4, supporting.length) - 1))]!.frameId);
       const candidates = selected.filter(frame => candidateIds.has(frame.frameId));
-      const content: OpenAI.Responses.ResponseInputContent[] = [{ type: "input_text", text: JSON.stringify({ item: { name: item.name, function: item.function, actions: item.actions }, sourceDescription: media.metadata.description }) }];
+      const content: OpenAI.Responses.ResponseInputContent[] = [{ type: "input_text", text: JSON.stringify({ item: { name: item.name, function: item.function, actions: item.actions, visibleText: item.visibleText }, sourceDescription: media.metadata.description }) }];
       for (const frame of candidates) {
         const bytes = await readFile(frame.path);
         totalBytes += bytes.length;
@@ -166,10 +190,12 @@ export class VideoObserver implements VisualObserver {
       item.resourceIntent = verified.resourceIntent;
       item.resourceEvidence = verified.resourceEvidence;
     }
+    onProgress?.({ kind: "items", count: items.length });
     const kinds = new Set(batches.map(batch => batch.transcriptRelevance.kind));
     const relevance = kinds.size === 1 ? batches[0]!.transcriptRelevance.kind : "mixed";
     const warnings = retainedCount > selected.length ? ["Sampled overview: some retained frames were not observed; additional items or actions may be missed."] : [];
     return videoUnderstandingSchema.parse({ version: 1, playbookVersion: VIDEO_PLAYBOOK_VERSION,
+      ...(media.sampling ? { sampling: media.sampling } : {}),
       coverage: { mode: retainedCount > selected.length ? "sampled_overview" : "complete_retained", retainedFrameCount: retainedCount, observedFrameCount: selected.length,
         sampledTimestamps: selected.map(frame => frame.timestampSeconds), durationSeconds: media.metadata.durationSeconds, warnings },
       items, transcriptRelevance: { kind: relevance, explanation: batches.map(batch => batch.transcriptRelevance.explanation).join("\n"), basis: "cross_modal_inference" },

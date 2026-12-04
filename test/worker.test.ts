@@ -165,7 +165,7 @@ describe("JobWorker", () => {
 
     expect(transcriber.transcribe).not.toHaveBeenCalled();
     expect(translator.translate).not.toHaveBeenCalled();
-    expect(analyzer.analyze).toHaveBeenCalledWith(media, "", null);
+    expect(analyzer.analyze).toHaveBeenCalledWith(media, "", null, expect.any(Function));
     expect(vaultWriter.write).toHaveBeenCalledWith(
       expect.objectContaining({
         transcript: "",
@@ -247,6 +247,7 @@ describe("JobWorker", () => {
       audioMedia,
       "Spoken words.",
       null,
+      expect.any(Function),
     );
     expect(
       store

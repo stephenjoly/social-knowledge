@@ -63,6 +63,7 @@ async function sample(
   size = "96x64",
   rate = 10,
   extraFilter = "",
+  inputFilter?: string,
 ) {
   const root = await mkdtemp(path.join(os.tmpdir(), "video-sampler-"));
   roots.push(root);
@@ -76,7 +77,7 @@ async function sample(
     "-f",
     "lavfi",
     "-i",
-    `testsrc2=s=${size}:r=${rate}:d=${duration}`,
+    inputFilter ?? `testsrc2=s=${size}:r=${rate}:d=${duration}`,
     ...(extraFilter ? ["-vf", extraFilter, "-fps_mode", "vfr"] : []),
     "-c:v",
     "libx264",
@@ -107,11 +108,11 @@ async function sample(
 }
 describe.runIf(hasFfmpeg)("whole-video frame sampling", () => {
   it.each([0.2, 2.3, 10.3, 21.2])(
-    "covers every sampling second of a %s-second clip including batch boundaries",
+    "covers every half-second sample of a %s-second clip including batch boundaries",
     async (duration) => {
       const result = await sample(duration);
       expect(result.frames?.map((frame) => frame.timestampSeconds)).toEqual(
-        Array.from({ length: Math.ceil(duration) }, (_, i) => i),
+        Array.from({ length: Math.ceil(duration * 2) }, (_, i) => i / 2),
       );
       expect(result.framePaths).toEqual(
         result.frames?.map((frame) => frame.path),
@@ -124,6 +125,44 @@ describe.runIf(hasFfmpeg)("whole-video frame sampling", () => {
     },
     30_000,
   );
+  it("retains a subsecond event between the legacy integer-second samples", async () => {
+    const result = await sample(
+      2,
+      "96x64",
+      10,
+      "drawbox=x=32:y=16:w=32:h=32:color=white:t=fill:enable='between(t,0.4,0.6)'",
+      "color=c=black:s=96x64:r=10:d=2",
+    );
+    expect(result.sampling).toEqual({
+      framesPerSecond: 2,
+      sampledFrameCount: 4,
+      retainedFrameCount: 4,
+    });
+    expect(result.frames!.map((frame) => frame.timestampSeconds)).toEqual([
+      0, 0.5, 1, 1.5,
+    ]);
+    for (const frame of result.frames!) {
+      const output = path.join(
+        result.workDir,
+        `check-${frame.timestampSeconds}.ppm`,
+      );
+      await execa("ffmpeg", [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        frame.path,
+        "-frames:v",
+        "1",
+        output,
+      ]);
+      const image = parsePpm(await readFile(output));
+      const center = image.pixels[(32 * image.width + 48) * 3]!;
+      if (frame.timestampSeconds === 0.5) expect(center).toBeGreaterThan(240);
+      else expect(center).toBeLessThan(10);
+    }
+  }, 30_000);
+
   it("covers motion beyond the former 165-second cutoff", async () => {
     const result = await sample(172, "64x48", 1);
     expect(result.frames?.at(-1)?.timestampSeconds).toBe(171);
@@ -206,14 +245,15 @@ describe.runIf(hasFfmpeg)("video and container timelines", () => {
       },
     });
     expect(result.frames?.map((frame) => frame.timestampSeconds)).toEqual([
-      0, 1,
+      0, 0.5, 1, 1.5,
     ]);
+    expect(result.sampling?.sampledFrameCount).toBe(4);
     expect(result.audioPath).not.toBeNull();
   }, 30_000);
   it("normalizes a nonzero native start time to relative sampling seconds", async () => {
     const result = await sample(2.3, "96x64", 10, "setpts=PTS+5/TB");
     expect(result.frames?.map((frame) => frame.timestampSeconds)).toEqual([
-      0, 1, 2,
+      0, 0.5, 1, 1.5, 2,
     ]);
   }, 30_000);
 });
