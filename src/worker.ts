@@ -5,6 +5,7 @@ import type { MediaDownloader } from "./downloader.js";
 import type { MediaProcessor } from "./media-processor.js";
 import type { Transcriber } from "./transcriber.js";
 import type { Analyzer } from "./analyzer.js";
+import type { FrameGalleryStore } from "./frame-gallery-store.js";
 import type { MediaArchive } from "./archive.js";
 import type { VaultWriter } from "./vault-writer.js";
 import { rm, stat } from "node:fs/promises";
@@ -41,6 +42,7 @@ interface WorkerServices {
   translator: Translator;
   analyzer: Analyzer;
   archive: MediaArchive;
+  frameGalleries: Pick<FrameGalleryStore, "create">;
   vaultWriter: VaultWriter;
   events: EventHub;
   notifier: Notifier;
@@ -202,6 +204,15 @@ export class JobWorker {
 
         this.services.store.setStatus(job.id, "writing");
         this.services.events.publish("job", { id: job.id, status: "writing" });
+        // Gallery references are assigned by the runtime, never by model output.
+        delete analysis.frameGalleryId;
+        if (media.frameGallery) {
+          analysis.frameGalleryId = await this.services.frameGalleries.create(
+            { ownerUserId: job.ownerUserId, jobId: job.id },
+            media.frameGallery,
+            analysis.videoUnderstanding,
+          );
+        }
         const archived = await this.services.archive.store(job.id, media);
         const resultNotePath = await this.services.vaultWriter.write({
           job,

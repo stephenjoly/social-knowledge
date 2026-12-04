@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { FrameGalleryStore } from "../src/frame-gallery-store.js";
 import { JobStore } from "../src/db.js";
 import { Reanalysis, type ReanalysisDependencies } from "../src/reanalysis.js";
 import { parseReprocessArgs, runReprocessCli } from "../src/reprocess.js";
@@ -663,5 +664,113 @@ describe("scoped reversible reanalysis", () => {
     expect(close).toHaveBeenCalledTimes(2);
     await expect(runReprocessCli([], factory)).rejects.toThrow();
     expect(factory).toHaveBeenCalledTimes(2);
+  });
+});
+
+function withGallery(f: ReturnType<typeof fixture>) {
+  const original = f.process.getMockImplementation()!;
+  f.process.mockImplementation(async (download) => ({
+    ...(await original(download)),
+    frameGallery: {
+      version: 1,
+      framesPerSecond: 2,
+      sampledFrameCount: 2,
+      retainedFrameCount: 1,
+      directory: download.workDir,
+      frames: [
+        {
+          sampleId: "sample-000000",
+          timestampSeconds: 0,
+          retained: true,
+          reason: "anchor",
+          relatedSampleId: null,
+          thumbnailAvailable: false,
+        },
+        {
+          sampleId: "sample-000001",
+          timestampSeconds: 0.5,
+          retained: false,
+          reason: "similar",
+          relatedSampleId: "sample-000000",
+          thumbnailAvailable: false,
+        },
+      ],
+    },
+  }));
+}
+
+describe("reanalysis gallery versions", () => {
+  it("stages privately, publishes on apply, and restores the previous reference on rollback", async () => {
+    const f = fixture();
+    withGallery(f);
+    const initial = f.state();
+    await f.service.dryRun(f.scope);
+    const journal = JSON.parse(readFileSync(f.scope.manifestPath, "utf8"));
+    const id = journal.plan.frameGallery.id as string;
+    const galleries = new FrameGalleryStore(f.deps.mediaDir);
+    const scope = { ownerUserId: f.owner.id, jobId: f.job.id };
+    expect(f.state()).toEqual(initial);
+    expect(await galleries.read(scope, id)).toBeNull();
+    expect(existsSync(`${f.scope.manifestPath}.frames/manifest.json`)).toBe(
+      true,
+    );
+    await f.service.apply(f.scope);
+    expect(f.state().capture.analysis.frameGalleryId).toBe(id);
+    expect((await galleries.read(scope, id))?.frames).toMatchObject([
+      { retained: true, observed: true, summaryFrame: true },
+      { retained: false, observed: false, summaryFrame: false },
+    ]);
+    await f.service.apply(f.scope);
+    await f.service.rollback(f.scope);
+    expect(f.state()).toEqual(initial);
+    // Immutable version survives for recovery but is no longer the active pointer.
+    expect(await galleries.read(scope, id)).not.toBeNull();
+  });
+
+  it("rejects corrupt prepared galleries before changing capture or note", async () => {
+    const f = fixture();
+    withGallery(f);
+    const initial = f.state();
+    await f.service.dryRun(f.scope);
+    writeFileSync(`${f.scope.manifestPath}.frames/manifest.json`, "{}");
+    await expect(f.service.apply(f.scope)).rejects.toThrow(
+      "Frame gallery unavailable",
+    );
+    expect(f.state()).toEqual(initial);
+    expect(readFileSync(f.note)).toEqual(f.originalNote);
+  });
+
+  it("recovers an interrupted apply with an already published immutable gallery", async () => {
+    const f = fixture();
+    withGallery(f);
+    await f.service.dryRun(f.scope);
+    f.deps.checkpoint = (point) => {
+      if (point === "note-written") throw new Error("interruption");
+    };
+    await expect(f.service.apply(f.scope)).rejects.toThrow("interruption");
+    delete f.deps.checkpoint;
+    await f.service.apply(f.scope);
+    const id = f.state().capture.analysis.frameGalleryId!;
+    expect(
+      await new FrameGalleryStore(f.deps.mediaDir).read(
+        { ownerUserId: f.owner.id, jobId: f.job.id },
+        id,
+      ),
+    ).not.toBeNull();
+    await f.service.rollback(f.scope);
+    expect(f.state().capture.analysis.frameGalleryId).toBeUndefined();
+  });
+
+  it("preserves a preexisting sidecar and refuses to overwrite it", async () => {
+    const f = fixture();
+    withGallery(f);
+    mkdirSync(`${f.scope.manifestPath}.frames`);
+    const sentinel = `${f.scope.manifestPath}.frames/keep.txt`;
+    writeFileSync(sentinel, "keep");
+    await expect(f.service.dryRun(f.scope)).rejects.toThrow(
+      "Frame gallery unavailable",
+    );
+    expect(readFileSync(sentinel, "utf8")).toBe("keep");
+    expect(existsSync(f.scope.manifestPath)).toBe(false);
   });
 });

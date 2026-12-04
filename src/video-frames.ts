@@ -1,3 +1,5 @@
+import { FRAME_GALLERY_MAX_EDGE } from "./frame-gallery.js";
+
 export const VIDEO_FRAME_FILTER =
   "select='eq(n,0)+gte(t-prev_selected_t,15)',scale='min(1280,iw)':-2";
 
@@ -149,7 +151,7 @@ export function sampleBatchArgs(input: {
 }): string[] {
   // ffmpeg normalizes native start_time and -ss already; resetting STARTPTS here
   // would shift sparse VFR frames after a seek and silently mislabel their times.
-  const filter = `fps=${input.framesPerSecond}:start_time=0:round=up:eof_action=pass,scale=w='min(${MAX_FRAME_EDGE},iw)':h='min(${MAX_FRAME_EDGE},ih)':force_original_aspect_ratio=decrease,split[jpeg][rgb]`;
+  const filter = `fps=${input.framesPerSecond}:start_time=0:round=up:eof_action=pass,scale=w='min(${MAX_FRAME_EDGE},iw)':h='min(${MAX_FRAME_EDGE},ih)':force_original_aspect_ratio=decrease,split=3[jpeg][rgb][gallery];[gallery]scale=w='min(${FRAME_GALLERY_MAX_EDGE},iw)':h='min(${FRAME_GALLERY_MAX_EDGE},ih)':force_original_aspect_ratio=decrease[thumbnail]`;
   return [
     "-hide_banner",
     "-loglevel",
@@ -176,6 +178,15 @@ export function sampleBatchArgs(input: {
     "-frames:v",
     String(input.sampleCount),
     `${input.outputDir}/%06d.jpg`,
+    "-map",
+    "[thumbnail]",
+    "-threads",
+    "1",
+    "-q:v",
+    "6",
+    "-frames:v",
+    String(input.sampleCount),
+    `${input.outputDir}/thumbnail-%06d.jpg`,
     "-map",
     "[rgb]",
     "-threads",

@@ -53,6 +53,7 @@ function runner(
     values?: number[];
     oversized?: boolean;
     partial?: boolean;
+    thumbnailBytes?: number;
   } = {},
 ) {
   return vi.fn(async (command: string, args: string[]) => {
@@ -89,6 +90,14 @@ function runner(
               ]),
         );
         await writeFile(jpg.replace("%06d", name), "jpeg");
+        const thumbnail = args.find((arg) =>
+          arg.endsWith("thumbnail-%06d.jpg"),
+        );
+        if (thumbnail && options.thumbnailBytes !== undefined) {
+          const target = thumbnail.replace("%06d", name);
+          await writeFile(target, "jpeg");
+          await truncate(target, options.thumbnailBytes);
+        }
         if (options.oversized)
           await truncate(jpg.replace("%06d", name), 5 * 1024 * 1024 + 1);
       }
@@ -117,6 +126,24 @@ describe("media processor", () => {
     expect(result.frames?.map((frame) => frame.timestampSeconds)).toEqual([
       0, 1, 3.5,
     ]);
+    const samples = result.frameGallery!.frames;
+    expect(samples.map((sample) => sample.reason)).toEqual([
+      "anchor",
+      "replaced_by_sharper",
+      "sharper",
+      "similar",
+      "similar",
+      "similar",
+      "similar",
+      "anchor",
+    ]);
+    expect(samples[1]?.relatedSampleId).toBe("sample-000002");
+    expect(samples[2]?.relatedSampleId).toBe("sample-000001");
+    expect(
+      samples
+        .filter((sample) => sample.retained)
+        .map((sample) => sample.timestampSeconds),
+    ).toEqual(result.frames!.map((frame) => frame.timestampSeconds));
   });
 
   it("retains a tiny high-contrast change at a fractional timestamp", async () => {
@@ -175,6 +202,10 @@ describe("media processor", () => {
     expect(result.framePaths).toEqual(
       result.frames?.map((frame) => frame.path),
     );
+    expect(result.frameGallery!.frames).toHaveLength(6);
+    expect(
+      result.frameGallery!.frames.every((sample) => !sample.thumbnailAvailable),
+    ).toBe(true);
     expect(run.mock.calls.map(([command]) => command)).toEqual([
       "ffprobe",
       "ffmpeg",
@@ -302,11 +333,16 @@ describe("media processor", () => {
       ),
     ).toEqual([]);
     expect(await readdir(path.join(download.workDir, "frames"))).toEqual([]);
+    expect(
+      (await readdir(download.workDir)).filter((file) =>
+        file.startsWith("frame-gallery-"),
+      ),
+    ).toEqual([]);
   });
   it("covers numeric timestamps beyond 999 and the entire maximum-duration grid", async () => {
-    const result = await new MediaProcessor(runner({ duration: 1800 })).process(
-      await fixture(),
-    );
+    const result = await new MediaProcessor(
+      runner({ duration: 1800, thumbnailBytes: 64 * 1024 }),
+    ).process(await fixture());
     expect(result.frames?.at(-1)?.timestampSeconds).toBe(1799);
     expect(
       result.frames?.some((frame) => frame.timestampSeconds === 1000),
@@ -315,7 +351,40 @@ describe("media processor", () => {
       ...Array.from({ length: 180 }, (_, i) => i * 10),
       1799,
     ]);
+    expect(result.frameGallery!.frames).toHaveLength(1800);
+    expect(
+      result.frameGallery!.frames.filter((sample) => sample.thumbnailAvailable),
+    ).toHaveLength(512);
+    expect(await readdir(result.frameGallery!.directory)).toHaveLength(512);
   }, 30_000);
+  it("keeps complete metadata when optional thumbnails exceed the file limit", async () => {
+    const result = await new MediaProcessor(
+      runner({ thumbnailBytes: 64 * 1024 + 1 }),
+    ).process(await fixture());
+    expect(result.frameGallery!.frames).toHaveLength(6);
+    expect(
+      result.frameGallery!.frames.every((sample) => !sample.thumbnailAvailable),
+    ).toBe(true);
+    expect(await readdir(result.frameGallery!.directory)).toEqual([]);
+  });
+  it("cleans already selected frames and gallery images after a later batch fails", async () => {
+    const download = await fixture();
+    const base = runner({ duration: 12, thumbnailBytes: 1024 });
+    const run = async (command: string, args: string[]) => {
+      if (command === "ffmpeg" && args[args.indexOf("-ss") + 1] === "10")
+        throw new Error("synthetic extraction failure");
+      return base(command, args);
+    };
+    await expect(new MediaProcessor(run).process(download)).rejects.toThrow(
+      "synthetic extraction failure",
+    );
+    expect(await readdir(path.join(download.workDir, "frames"))).toEqual([]);
+    expect(
+      (await readdir(download.workDir)).filter((file) =>
+        /^(frame-gallery-|\.frame-scratch-)/.test(file),
+      ),
+    ).toEqual([]);
+  });
   it("enforces a total timeout even for a hanging injected runner", async () => {
     const download = await fixture();
     vi.useFakeTimers();

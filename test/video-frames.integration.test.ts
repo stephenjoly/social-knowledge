@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -107,6 +107,43 @@ async function sample(
   return new MediaProcessor().process(download);
 }
 describe.runIf(hasFfmpeg)("whole-video frame sampling", () => {
+  it("saves real thumbnails for similarity-dropped samples and final anchors", async () => {
+    const result = await sample(
+      4,
+      "96x64",
+      10,
+      "",
+      "color=c=black:s=96x64:r=10:d=4",
+    );
+    const gallery = result.frameGallery!;
+    expect(gallery.frames.map((frame) => frame.reason)).toEqual([
+      "anchor",
+      "similar",
+      "similar",
+      "similar",
+      "similar",
+      "similar",
+      "similar",
+      "anchor",
+    ]);
+    expect(gallery.frames.map((frame) => frame.timestampSeconds)).toEqual([
+      0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5,
+    ]);
+    expect(gallery.frames.every((frame) => frame.thumbnailAvailable)).toBe(
+      true,
+    );
+    expect(gallery.retainedFrameCount).toBe(2);
+    expect(await readdir(gallery.directory)).toHaveLength(8);
+    expect(
+      gallery.frames.every(
+        (frame) =>
+          frame.relatedSampleId === null ||
+          gallery.frames.some(
+            (candidate) => candidate.sampleId === frame.relatedSampleId,
+          ),
+      ),
+    ).toBe(true);
+  }, 30_000);
   it.each([0.2, 2.3, 10.3, 21.2])(
     "covers every half-second sample of a %s-second clip including batch boundaries",
     async (duration) => {
@@ -116,6 +153,20 @@ describe.runIf(hasFfmpeg)("whole-video frame sampling", () => {
       );
       expect(result.framePaths).toEqual(
         result.frames?.map((frame) => frame.path),
+      );
+      const gallery = result.frameGallery!;
+      expect(gallery.sampledFrameCount).toBe(Math.ceil(duration * 2));
+      expect(gallery.retainedFrameCount).toBe(result.frames!.length);
+      expect(
+        gallery.frames
+          .filter((frame) => frame.retained)
+          .map((frame) => frame.timestampSeconds),
+      ).toEqual(result.frames!.map((frame) => frame.timestampSeconds));
+      expect(gallery.frames.every((frame) => frame.thumbnailAvailable)).toBe(
+        true,
+      );
+      expect(await readdir(gallery.directory)).toHaveLength(
+        gallery.sampledFrameCount,
       );
       expect(
         (await readdir(result.workDir)).some((file) =>
@@ -197,6 +248,30 @@ describe.runIf(hasFfmpeg)("whole-video frame sampling", () => {
       ]);
       const raster = parsePpm(await readFile(ppm));
       expect(Math.max(raster.width, raster.height)).toBe(1280);
+      const gallery = result.frameGallery!;
+      expect(gallery.frames[0]).toMatchObject({
+        sampleId: "sample-000000",
+        timestampSeconds: 0,
+        retained: true,
+        thumbnailAvailable: true,
+      });
+      const thumbnail = path.join(gallery.directory, "sample-000000.jpg");
+      expect((await stat(thumbnail)).size).toBeLessThanOrEqual(64 * 1024);
+      const probe = await execa("ffprobe", [
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=width,height,codec_name",
+        "-of",
+        "json",
+        thumbnail,
+      ]);
+      const image = JSON.parse(probe.stdout).streams[0];
+      expect(image.codec_name).toBe("mjpeg");
+      expect(Math.max(image.width, image.height)).toBe(384);
+      const [width, height] = size.split("x").map(Number);
+      expect(image.width / image.height).toBeCloseTo(width! / height!, 1);
+      expect(await readdir(gallery.directory)).toEqual(["sample-000000.jpg"]);
     },
     30_000,
   );

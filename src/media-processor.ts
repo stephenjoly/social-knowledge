@@ -21,6 +21,12 @@ import {
   type RgbRaster,
   type VideoFrame,
 } from "./video-frames.js";
+import {
+  FRAME_GALLERY_MAX_IMAGE_BYTES,
+  FRAME_GALLERY_MAX_TOTAL_BYTES,
+  FRAME_GALLERY_MAX_SAMPLES,
+  type FrameSample,
+} from "./frame-gallery.js";
 
 type CommandRunner = (
   command: string,
@@ -192,6 +198,13 @@ export class MediaProcessor {
     let totalBytes = 0;
     const framesPerSecond = duration <= 120 ? 2 : 1;
     const count = Math.ceil(duration * framesPerSecond);
+    if (count > FRAME_GALLERY_MAX_SAMPLES)
+      throw new Error("Video gallery sample count exceeds limit");
+    const samples: FrameSample[] = [];
+    let galleryBytes = 0;
+    const galleryDir = await mkdtemp(
+      path.join(download.workDir, "frame-gallery-"),
+    );
     const samplesPerBatch = FRAME_BATCH_SECONDS * framesPerSecond;
     // Unique scratch prevents an interrupted extraction's files being adopted on retry.
     const scratch = await mkdtemp(
@@ -224,7 +237,7 @@ export class MediaProcessor {
         );
         const files = await readdir(batch);
         const rasters = files.filter((file) => file.endsWith(".ppm")).sort();
-        const jpegs = files.filter((file) => file.endsWith(".jpg")).sort();
+        const jpegs = files.filter((file) => /^\d{6}\.jpg$/.test(file)).sort();
         if (!rasters.length)
           throw new Error("ffmpeg extracted no video frames");
         if (rasters.length !== batchCount || jpegs.length !== batchCount)
@@ -249,6 +262,26 @@ export class MediaProcessor {
           // Global integer sample indices keep timestamps exact across batches.
           const sampleIndex = start + index;
           const timestampSeconds = sampleIndex / framesPerSecond;
+          const sampleId = `sample-${String(sampleIndex).padStart(6, "0")}`;
+          const thumbnail = path.join(batch, `thumbnail-${name}.jpg`);
+          let thumbnailAvailable = false;
+          // Optional images may be absent or over budget; metadata stays complete.
+          try {
+            const info = await stat(thumbnail);
+            if (
+              info.isFile() &&
+              info.size > 0 &&
+              info.size <= FRAME_GALLERY_MAX_IMAGE_BYTES &&
+              galleryBytes + info.size <= FRAME_GALLERY_MAX_TOTAL_BYTES
+            ) {
+              await rename(thumbnail, path.join(galleryDir, `${sampleId}.jpg`));
+              galleryBytes += info.size;
+              thumbnailAvailable = true;
+            }
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          }
+          await rm(thumbnail, { force: true });
           const anchor =
             sampleIndex % samplesPerBatch === 0 || sampleIndex === count - 1;
           const duplicate = reference && areNearDuplicate(reference, raster);
@@ -260,8 +293,30 @@ export class MediaProcessor {
             last &&
             last.timestampSeconds % 10 !== 0 &&
             quality > representativeQuality;
+          const previousSample = last
+            ? samples[Math.round(last.timestampSeconds * framesPerSecond)]
+            : undefined;
+          samples.push({
+            sampleId,
+            timestampSeconds,
+            retained: Boolean(!duplicate || anchor || replace),
+            reason: anchor
+              ? "anchor"
+              : replace
+                ? "sharper"
+                : duplicate
+                  ? "similar"
+                  : "distinct",
+            relatedSampleId: duplicate
+              ? (previousSample?.sampleId ?? null)
+              : null,
+            thumbnailAvailable,
+          });
           if (!duplicate || anchor || replace) {
             if (replace) {
+              previousSample!.retained = false;
+              previousSample!.reason = "replaced_by_sharper";
+              previousSample!.relatedSampleId = sampleId;
               totalBytes -= (await stat(last.path)).size;
               await rm(last.path);
               selectedPaths.delete(last.path);
@@ -286,6 +341,7 @@ export class MediaProcessor {
         await rm(batch, { recursive: true, force: true });
       }
     } catch (error) {
+      await rm(galleryDir, { recursive: true, force: true });
       await Promise.all(
         [...selectedPaths].map((file) => rm(file, { force: true })),
       );
@@ -303,6 +359,14 @@ export class MediaProcessor {
         framesPerSecond,
         sampledFrameCount: count,
         retainedFrameCount: frames.length,
+      },
+      frameGallery: {
+        version: 1,
+        framesPerSecond,
+        sampledFrameCount: count,
+        retainedFrameCount: frames.length,
+        directory: galleryDir,
+        frames: samples,
       },
       thumbnailPath: selectThumbnailPath(download.thumbnailPath, framePaths),
     };

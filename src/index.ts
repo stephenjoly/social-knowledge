@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { createVideoAnalyzer } from "./video-analyzer-factory.js";
 import { buildApp } from "./app.js";
+import { FrameGalleryStore } from "./frame-gallery-store.js";
 import { MediaArchive } from "./archive.js";
 import { loadConfig } from "./config.js";
 import { JobStore } from "./db.js";
@@ -57,6 +58,7 @@ const worker = new JobWorker(
     translator: new Translator(generationClient, config),
     analyzer: createVideoAnalyzer(aiProviders, config),
     archive: new MediaArchive(config),
+    frameGalleries: new FrameGalleryStore(config.mediaDir),
     vaultWriter: new VaultWriter(config.vaultDir),
     events,
     notifier: new Notifier(config),

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AiProviderService } from "../src/ai-providers.js";
 import type { Analyzer } from "../src/analyzer.js";
 import type { MediaArchive } from "../src/archive.js";
+import { FrameGalleryStore } from "../src/frame-gallery-store.js";
 import { JobStore } from "../src/db.js";
 import type { MediaDownloader } from "../src/downloader.js";
 import { EventHub } from "../src/events.js";
@@ -15,7 +16,11 @@ import type { MediaProcessor } from "../src/media-processor.js";
 import type { Notifier } from "../src/notifier.js";
 import type { Transcriber } from "../src/transcriber.js";
 import type { Translator } from "../src/translator.js";
-import type { AnalysisResult, DownloadResult, ProcessedMedia } from "../src/types.js";
+import type {
+  AnalysisResult,
+  DownloadResult,
+  ProcessedMedia,
+} from "../src/types.js";
 import type { VaultWriter } from "../src/vault-writer.js";
 import { JobWorker, videoMimeType } from "../src/worker.js";
 import { testConfig } from "./helpers.js";
@@ -108,6 +113,23 @@ describe("JobWorker", () => {
       ...download,
       audioPath: null,
       framePaths: [path.join(workDir, "frames", "001.jpg")],
+      frameGallery: {
+        version: 1,
+        framesPerSecond: 2,
+        sampledFrameCount: 1,
+        retainedFrameCount: 1,
+        directory: workDir,
+        frames: [
+          {
+            sampleId: "sample-000000",
+            timestampSeconds: 0,
+            retained: true,
+            reason: "anchor",
+            relatedSampleId: null,
+            thumbnailAvailable: false,
+          },
+        ],
+      },
     };
     const downloader = { download: vi.fn(async () => download) };
     const processor = { process: vi.fn(async () => media) };
@@ -119,7 +141,12 @@ describe("JobWorker", () => {
         translatedTranscript: null,
       })),
     };
-    const analyzer = { analyze: vi.fn(async () => analysis) };
+    const analyzer = {
+      analyze: vi.fn(async () => ({
+        ...analysis,
+        frameGalleryId: "untrusted-model-reference",
+      })),
+    };
     const archive = {
       store: vi.fn(async (_jobId: string, processed: ProcessedMedia) => ({
         videoPath: archivedVideoPath,
@@ -127,7 +154,9 @@ describe("JobWorker", () => {
         thumbnailPath: archivedThumbnailPath,
       })),
     };
-    const vaultWriter = { write: vi.fn(async () => "Social Knowledge/video-only.md") };
+    const vaultWriter = {
+      write: vi.fn(async () => "Social Knowledge/video-only.md"),
+    };
     const libraryPublisher = {
       refreshCapture: vi.fn(async () => undefined),
       regenerateAll: vi.fn(async () => undefined),
@@ -151,6 +180,7 @@ describe("JobWorker", () => {
         translator: translator as unknown as Translator,
         analyzer: analyzer as unknown as Analyzer,
         archive: archive as unknown as MediaArchive,
+        frameGalleries: new FrameGalleryStore(config.mediaDir),
         vaultWriter: vaultWriter as unknown as VaultWriter,
         events: new EventHub(),
         notifier: notifier as unknown as Notifier,
@@ -165,7 +195,12 @@ describe("JobWorker", () => {
 
     expect(transcriber.transcribe).not.toHaveBeenCalled();
     expect(translator.translate).not.toHaveBeenCalled();
-    expect(analyzer.analyze).toHaveBeenCalledWith(media, "", null, expect.any(Function));
+    expect(analyzer.analyze).toHaveBeenCalledWith(
+      media,
+      "",
+      null,
+      expect.any(Function),
+    );
     expect(vaultWriter.write).toHaveBeenCalledWith(
       expect.objectContaining({
         transcript: "",
@@ -186,8 +221,23 @@ describe("JobWorker", () => {
       "writing",
       "complete",
     ]);
-    const capture = store.getCaptureBySource(owner.id, "facebook", "video-only");
+    const capture = store.getCaptureBySource(
+      owner.id,
+      "facebook",
+      "video-only",
+    );
     expect(capture?.transcript).toBe("");
+    expect(capture?.analysis.frameGalleryId).toBeTruthy();
+    expect(capture?.analysis.frameGalleryId).not.toBe(
+      "untrusted-model-reference",
+    );
+    const gallery = await new FrameGalleryStore(config.mediaDir).read(
+      { ownerUserId: owner.id, jobId: job.id },
+      capture!.analysis.frameGalleryId!,
+    );
+    expect(gallery?.frames).toMatchObject([
+      { sampleId: "sample-000000", observed: null },
+    ]);
     expect(capture?.sourceLanguage).toBeNull();
     expect(capture?.assets.map((asset) => asset.kind)).toEqual([
       "video",
@@ -230,6 +280,7 @@ describe("JobWorker", () => {
         translator: translator as unknown as Translator,
         analyzer: analyzer as unknown as Analyzer,
         archive: archive as unknown as MediaArchive,
+        frameGalleries: new FrameGalleryStore(config.mediaDir),
         vaultWriter: vaultWriter as unknown as VaultWriter,
         events: new EventHub(),
         notifier: notifier as unknown as Notifier,
@@ -268,6 +319,7 @@ describe("JobWorker", () => {
       "facebook",
       "with-audio",
     );
+    expect(audioCapture?.analysis.frameGalleryId).toBeUndefined();
     expect(audioCapture?.assets.map((asset) => asset.kind)).toEqual([
       "video",
       "audio",

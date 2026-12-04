@@ -22,6 +22,7 @@ import type {
   DownloadResult,
   ProcessedMedia,
 } from "./types.js";
+import { FrameGalleryStore } from "./frame-gallery-store.js";
 import { VaultWriter } from "./vault-writer.js";
 import { videoUnderstandingSchema } from "./video-observer.js";
 
@@ -75,6 +76,7 @@ const analysisSchema = z
       })
       .passthrough(),
     videoUnderstanding: videoUnderstandingSchema.optional(),
+    frameGalleryId: z.string().uuid().optional(),
   })
   .passthrough();
 
@@ -135,6 +137,10 @@ const planSchema = z
     beforeNote: z.string(),
     afterNote: z.string(),
     analysis: analysisSchema,
+    frameGallery: z
+      .object({ id: z.string().uuid(), manifestHash: digestSchema })
+      .strict()
+      .optional(),
   })
   .strict();
 const journalSchema = z
@@ -281,6 +287,8 @@ export class Reanalysis {
     )
       throw new Error("Repair scratch directory must be outside the archive");
     const scratch = await mkdtemp(path.join(workRoot, "reanalysis-"));
+    let preparedGallery = false;
+    let journalWritten = false;
     try {
       const capture = before.capture;
       const video = capture.assets.filter((asset) => asset.kind === "video");
@@ -314,6 +322,18 @@ export class Reanalysis {
         before.job.userNote,
       );
       const analysis = analysisSchema.parse(result) as AnalysisResult;
+      delete analysis.frameGalleryId;
+      let frameGallery: ReanalysisPlan["frameGallery"];
+      if (media.frameGallery) {
+        frameGallery = await new FrameGalleryStore(this.deps.mediaDir).stage(
+          { ownerUserId: scope.ownerUserId, jobId: before.job.id },
+          media.frameGallery,
+          analysis.videoUnderstanding,
+          `${manifest}.frames`,
+        );
+        preparedGallery = true;
+        analysis.frameGalleryId = frameGallery.id;
+      }
       const relative = await new VaultWriter(scratch).write({
         job: before.job,
         media,
@@ -390,6 +410,7 @@ export class Reanalysis {
         beforeNote,
         afterNote: Buffer.from(afterNote).toString("base64"),
         analysis,
+        ...(frameGallery ? { frameGallery } : {}),
       };
       const planHash = hash(JSON.stringify(plan));
       this.writeJournal(
@@ -397,8 +418,11 @@ export class Reanalysis {
         { plan, planHash, phase: "planned", after: null },
         true,
       );
+      journalWritten = true;
       return { status: "planned", planHash };
     } finally {
+      if (preparedGallery && !journalWritten)
+        await rm(`${manifest}.frames`, { recursive: true, force: true });
       await rm(scratch, { recursive: true, force: true });
     }
   }
@@ -424,7 +448,16 @@ export class Reanalysis {
     )
       throw new Error("Note changed outside reanalysis");
     // A separately durable, immutable copy precedes every possible archive write.
+    if (journal.plan.analysis.frameGalleryId !== journal.plan.frameGallery?.id)
+      throw new Error("Repair gallery reference mismatch");
     this.ensureBackup(filename, journal);
+    if (journal.plan.frameGallery) {
+      await new FrameGalleryStore(this.deps.mediaDir).publish(
+        { ownerUserId: scope.ownerUserId, jobId: current.job.id },
+        `${filename}.frames`,
+        journal.plan.frameGallery,
+      );
+    }
     journal.phase = "applying";
     this.writeJournal(filename, journal);
     if (after) {

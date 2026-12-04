@@ -18,6 +18,14 @@ Numbered demonstrations may contain multiple physical components. The summary gr
 
 Safe provenance is stored alongside the analysis and included in full knowledge projections. It contains timestamps and source URLs, never local frame paths. The note records audio/relevance and coverage limitations. Activity logs report sampling/retention counts, observation progress, audio classification and item count. Overall job run numbers refer to the whole pipeline, not repeated attempts at each step. Completed processing durations use terminal event timestamps, so later reanalysis or metadata edits do not inflate the original run.
 
+## Saved frame history
+
+Newly processed captures save small JPEG thumbnails and the final retention decision for each sampled timestamp. This history is separate from the larger temporary images supplied to the model. Each gallery permits at most 1,800 samples, a 384-pixel long edge, 64 KiB per image and 32 MiB of thumbnails. Samples whose optional thumbnail exceeds a budget remain in the history with explicit unavailability. Sharper replacements preserve both samples and their final reasons.
+
+The owner-scoped gallery API exposes retained or all sampled frames in pages of at most 60, exact timestamps, observation coverage and verified item representative badges. Retained does not necessarily mean observed: long-video overview selection is recorded separately. Older captures without saved history return `not_recorded`; no implicit reanalysis or historical selection reconstruction occurs. The Frames interface is under implementation in PR86.
+
+Gallery versions live beneath `MEDIA_DIR/frame-galleries/<owner>/<job>/<version>` and use immutable manifests with image digests. Only the owned capture's active analysis reference can be served through HTTP. Original media assets and exports remain unchanged. Gallery versions retained for rollback must stay with the archive; do not delete them independently of the associated repair lifecycle.
+
 ## Reanalyze one archived capture
 
 Build with `npm run build`. Run the CLI in the intended runtime with its existing storage configuration. Every command requires an explicit owner and capture. There is no bulk mode. Production application requires the normal staged, backup-first review in [deployment model](deployment-model.md).
@@ -28,7 +36,7 @@ npm run captures:reprocess -- --owner OWNER_ID --capture CAPTURE_ID --apply /pri
 npm run captures:reprocess -- --owner OWNER_ID --capture CAPTURE_ID --rollback /private/repair.json
 ```
 
-Dry-run reads the owned archived video, processes it with the ingestion analyzer, and writes a private review manifest containing before/after analysis and notes. It does not update the capture or note. Inspect it locally; it contains private archive data and must not be committed, uploaded to previews or shared in logs. Keep the original manifest through the repair lifecycle.
+Dry-run reads the owned archived video, processes it with the ingestion analyzer, and writes a private review manifest containing before/after analysis and notes. It does not update the capture or note. Inspect it locally; it contains private archive data and must not be committed, uploaded to previews or shared in logs. Keep the original manifest and its adjacent `.frames` directory through the repair lifecycle. The sidecar contains the prepared gallery and is bound to the journal by its digest; it is published only during apply. Rollback restores the previous gallery reference along with the previous analysis. Interrupted apply can reuse the same immutable gallery version.
 
 Apply checks ownership, fingerprints and unchanged capture/note state before replacing analysis and the note. It updates search and automatic classification while preserving manual filing, original source and media. Rollback restores the prior analysis, note and classification and refuses to overwrite intervening edits. Apply and rollback need no model calls. A durable state journal supports retry after interruption; derived library maps are regenerated, and rerunning the same command retries that publication. Do not remove the manifest during interrupted recovery.
 
