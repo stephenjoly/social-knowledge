@@ -1,6 +1,6 @@
-# Capture frame gallery — proposed scope
+# Capture frame gallery
 
-Status: active; Stephen approved implementation and isolated preview on 2026-12-04.
+Status: complete — implementation and isolated preview acceptance on 2026-12-04. Production rollout remains outside this scope.
 
 ## Outcome and screens
 Add a **Frames** tab to the existing capture detail modal alongside Note, Transcript and Details. It lets the owner inspect the sampled video chronology and understand frame selection. Preserve the existing media panel and responsive visual language; no archive-grid redesign.
@@ -53,3 +53,26 @@ Continuing the unmerged PR86 branch and already-isolated preview because this fe
 - Initial deployed browser journeys passed (eight checks), but direct screenshot inspection reproduced desktop portrait clipping and transient upstream thumbnail rate limits. These were not treated as completed acceptance.
 - The enlarged image is now pinned within its bounded box with contain sizing; retries retain native lazy loading, use three delayed/staggered attempts and clean up on unmount. No proxy limits are changed.
 - New geometry and transient-429 regressions fail against the prior preview. The corrected local UI passes all six synthetic gallery journeys, including portrait sizing at 1280×720 and 390×844; the real-reel check awaits the next deployed bundle.
+
+## Completed verification and review
+
+- Full final `npm run check`: 660 tests across 58 files, TypeScript, build and documentation checks pass.
+- Deployed UI commit `f66575a5a1b87d9e629cf9db6d2ad3530670d306`: preview served the matching `app-CkMAwQA0.js` bundle; container health was healthy.
+- Final deployed Playwright: **nine passed**, including the actual reel's three accessories, music/lyrics handling, all 34 saved samples, summary representatives, Activity evidence, filters, skipped-card inspection, keyboard/focus/playback, mobile layout, legacy history, pagination, request/version recovery, portrait geometry and transient-thumbnail retry.
+- Existing modal keyboard and evidence-seeking regressions: two passed locally.
+- Final screenshot comparison at 1280×720 and 390×844: portrait evidence is complete within its preview box, status/actions remain readable, skipped grid cards open in full color, long-page thumbnails recover from transient rate limits, and there is no horizontal page overflow. Local screenshots are retained in `artifacts/frame-gallery/` (ignored by git).
+
+### Review script
+
+[Open the isolated PR86 preview](https://preview-social-knowledge-staging-y3qjds-0s0l86.staging.stephenjoly.net/app) using the existing `video-review-pr86` account.
+
+1. In Inbox open **Three 3D-Printed Bag Accessories: Bottle Carrier, Desk Hanger and Multi-Bag Handle**, then **Frames**. There are 34 retained samples. Open the summary frame at **0:11.5** to inspect the previously missed desk hanger, then use **Play from here**. All sampled has no gray cards because this reel retained every sample.
+2. Open **Frame selection — synthetic demo**. Retained shows four cards; All sampled shows 12, including eight similarity drops. Inspect a gray card to see its reason and original colors.
+3. Open **Frame selection — synthetic long demo**. Load more to go from 60 to 62 cards. Its coverage explicitly says only three frames were observed; this authored example tests presentation, not model accuracy.
+4. Open **Three useful bag accessories — synthetic demo** to see the honest legacy missing-history state.
+
+### Recovery and remaining boundaries
+
+Only the authorized review capture was reanalyzed. Its private repair journal and previous analysis/gallery references remain available for rollback. Existing records are never backfilled automatically; production and bulk reanalysis are outside this completed scope. The isolated preview contains the three clearly labeled synthetic review fixtures and the supplied reel. Keep these available through review; archive only this task's synthetic fixtures after review, preserving other accounts and shared storage.
+
+Thumbnails are intentionally small (384 px maximum); the archived video provides full playback. Metadata validation reads up to 32 MiB per page and is uncached. Image retries are bounded to three attempts with increasing delays; permanently unavailable images keep an honest fallback.
