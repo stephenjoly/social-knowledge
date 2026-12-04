@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mock-up · Reprocess video</title>
+<link rel="stylesheet" href="assets/proto.css" />
+</head>
+<body>
+<div class="rv" id="rv" role="region" aria-label="Design review controls">
+  <span class="rv-tag">Mock-up</span>
+  <span class="rv-note">Synthetic data · not connected to Social Knowledge · review controls are not product UI</span>
+  <label for="review-state"><span>Review state</span>
+    <select id="review-state"></select>
+  </label>
+</div>
+
+<div class="app" id="app">
+  <aside class="side" aria-label="Sidebar">
+    <div class="brand"><i aria-hidden="true"></i>social knowledge</div>
+    <div class="nav on">Inbox</div>
+    <div class="nav">Activity</div>
+    <div class="nav">Knowledge base</div>
+  </aside>
+  <main class="main">
+    <h1>Inbox</h1>
+    <p>Recently saved posts.</p>
+    <button type="button" class="irow" id="inbox-row">
+      <img src="assets/poster.svg" alt="" />
+      <span><b id="inbox-title"></b><small id="inbox-meta"></small></span>
+    </button>
+  </main>
+</div>
+
+<div class="nvm-layer" id="layer">
+  <article class="nvm" id="dlg" role="dialog" aria-modal="true" aria-labelledby="capture-note-title" tabindex="-1"></article>
+</div>
+<div id="dialog-root"></div>
+<div class="sr-only" id="live" role="status" aria-live="polite"></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="assets/proto.js"></script>
+</body>
+</html>

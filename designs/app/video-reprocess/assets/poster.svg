@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 640" width="360" height="640" role="img" aria-label="Synthetic illustration of numbered printed desk accessories">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b3530"/>
+      <stop offset="1" stop-color="#1f2622"/>
+    </linearGradient>
+    <linearGradient id="desk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b89b78"/>
+      <stop offset="1" stop-color="#8f7458"/>
+    </linearGradient>
+  </defs>
+  <rect width="360" height="640" fill="url(#wall)"/>
+  <rect x="58" y="96" width="244" height="150" rx="8" fill="#151a17" stroke="#3a463f" stroke-width="4"/>
+  <rect x="70" y="108" width="220" height="126" rx="3" fill="#33493d"/>
+  <rect x="126" y="246" width="108" height="38" rx="4" fill="#d9a441"/>
+  <rect x="0" y="284" width="360" height="120" fill="url(#desk)"/>
+  <rect x="0" y="404" width="360" height="236" fill="#1a201d"/>
+  <rect x="34" y="232" width="52" height="52" rx="6" fill="#e8f0ea"/>
+  <rect x="44" y="214" width="8" height="28" rx="3" fill="#8a5a12"/>
+  <rect x="56" y="206" width="8" height="36" rx="3" fill="#3f7a55"/>
+  <rect x="270" y="262" width="20" height="22" rx="3" fill="#e8f0ea"/>
+  <rect x="300" y="262" width="20" height="22" rx="3" fill="#e8f0ea"/>
+  <path d="M60 404 h18 v34 a14 14 0 0 1 -28 0 v-6 h10 z" fill="#e8f0ea"/>
+  <rect x="150" y="404" width="150" height="40" rx="5" fill="#3f7a55"/>
+  <rect x="210" y="418" width="30" height="6" rx="3" fill="#e8f0ea"/>
+  <path d="M40 470 q140 26 280 0" stroke="#d9a441" stroke-width="6" fill="none"/>
+  <g font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="18" text-anchor="middle" fill="#18181b">
+    <circle cx="295" cy="248" r="14" fill="#fff"/><text x="295" y="254">1</text>
+    <circle cx="96" cy="436" r="14" fill="#fff"/><text x="96" y="442">2</text>
+    <circle cx="60" cy="196" r="14" fill="#fff"/><text x="60" y="202">3</text>
+    <circle cx="316" cy="424" r="14" fill="#fff"/><text x="316" y="430">4</text>
+    <circle cx="180" cy="268" r="14" fill="#fff"/><text x="180" y="274">5</text>
+    <circle cx="180" cy="500" r="14" fill="#fff"/><text x="180" y="506">6</text>
+  </g>
+  <text x="180" y="590" font-family="Inter, system-ui, sans-serif" font-size="13" fill="#a1a1aa" text-anchor="middle">Synthetic illustration</text>
+</svg>

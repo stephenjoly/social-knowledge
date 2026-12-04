@@ -10,6 +10,10 @@
     }
   },
   "scripts": {
+    "Reprocess design": {
+      "type": "service",
+      "command": "node scripts/reprocess-design-preview.mjs"
+    },
     "Video understanding preview": {
       "type": "service",
       "command": "VIDEO_UNDERSTANDING_REVIEW=true APP_URL=\"$PASEO_SERVICE_VIDEO_UNDERSTANDING_PREVIEW_URL\" npx tsx scripts/qa-server.ts"
