@@ -94,3 +94,7 @@ For convenient manual testing, the staging Application may set `DEMO_ACCOUNTS_EN
 - Change only `image:` to the accepted immutable digest and recreate the service.
 - Run the complete production acceptance suite.
 - Preserve the prior image and database backup until the release has remained healthy.
+
+### Scoped preview queue isolation
+
+PR86 opts into isolated subdirectories of the existing synthetic mounts. At startup, an exact `DOKPLOY_DEPLOY_URL` hostname beginning with `preview-` may select an operator-owned `DATA_DIR/preview-storage/<hostname>.json` file containing only `{ "namespace": "preview-pr86" }`. The validated namespace is appended to DATA_DIR, VAULT_DIR and MEDIA_DIR before the database or worker starts. Missing overrides preserve existing behavior; malformed overrides fail startup. Removing the matching override and redeploying restores the original paths. No other preview or production configuration is changed. Mount sharing alone is insufficient queue isolation: validate the effective database path and the worker that claimed the test job.

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { z } from "zod";
+import { previewStorageNamespace } from "./preview-storage.js";
 
 const booleanFromEnv = z
   .string()
@@ -44,7 +45,6 @@ const schema = z.object({
   OPENAI_ANALYSIS_MODEL: z.string().default("gpt-6-luna"),
   VIDEO_VISION_MODEL: z.string().min(1).default("gpt-6-luna"),
   VIDEO_AUDIO_MODEL: z.string().min(1).default("gpt-audio"),
-  VIDEO_RESOURCE_SEARCH_ENABLED: booleanFromEnv,
   CEREBRAS_ANALYSIS_MODEL: z.string().default("qwen-3.8-27b"),
   COOKIES_FILE: z.string().optional(),
   FACEBOOK_COOKIES_FILE: z.string().optional(),
@@ -83,15 +83,17 @@ export type AppConfig = ReturnType<typeof loadConfig>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const parsed = schema.parse(env);
-  const dataDir = path.resolve(parsed.DATA_DIR);
+  const namespace = previewStorageNamespace(path.resolve(parsed.DATA_DIR), env.DOKPLOY_DEPLOY_URL);
+  const storageDir = (root: string) => path.resolve(root, ...(namespace ? [namespace] : []));
+  const dataDir = storageDir(parsed.DATA_DIR);
 
   return {
     host: parsed.HOST,
     port: parsed.PORT,
     logLevel: parsed.LOG_LEVEL,
     dataDir,
-    vaultDir: path.resolve(parsed.VAULT_DIR),
-    mediaDir: path.resolve(parsed.MEDIA_DIR),
+    vaultDir: storageDir(parsed.VAULT_DIR),
+    mediaDir: storageDir(parsed.MEDIA_DIR),
     uiDir: path.resolve(parsed.UI_DIR),
     databasePath: path.join(dataDir, "social-knowledge.sqlite3"),
     workDir: path.join(dataDir, "work"),
@@ -104,7 +106,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     analysisModel: parsed.OPENAI_ANALYSIS_MODEL,
     videoVisionModel: parsed.VIDEO_VISION_MODEL,
     videoAudioModel: parsed.VIDEO_AUDIO_MODEL,
-    videoResourceSearchEnabled: parsed.VIDEO_RESOURCE_SEARCH_ENABLED,
     cerebrasAnalysisModel: parsed.CEREBRAS_ANALYSIS_MODEL,
     facebookCookiesFile:
       parsed.FACEBOOK_COOKIES_FILE || parsed.COOKIES_FILE
