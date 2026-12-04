@@ -48,3 +48,8 @@ Continuing the unmerged PR86 branch and already-isolated preview because this fe
 - Six gallery browser tests cover filtering, skipped-card inspection, keyboard/focus/playback, mobile layout, legacy history, bounded pagination, failure recovery, version changes and real-reel representatives. Five local journeys pass; the sixth requires the deployed real reel. The existing modal keyboard and evidence-seeking regression tests also pass.
 - Full `npm run check` passes: 660 tests across 58 files, TypeScript, build and documentation checks.
 - Early desktop visual inspection passed: existing modal layout, readable counts/reasons, gray skipped cards and uncropped previews. Final preview comparison remains pending.
+
+### Deployed visual review corrections
+- Initial deployed browser journeys passed (eight checks), but direct screenshot inspection reproduced desktop portrait clipping and transient upstream thumbnail rate limits. These were not treated as completed acceptance.
+- The enlarged image is now pinned within its bounded box with contain sizing; retries retain native lazy loading, use three delayed/staggered attempts and clean up on unmount. No proxy limits are changed.
+- New geometry and transient-429 regressions fail against the prior preview. The corrected local UI passes all six synthetic gallery journeys, including portrait sizing at 1280×720 and 390×844; the real-reel check awaits the next deployed bundle.

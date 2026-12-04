@@ -3,7 +3,9 @@ import {
   useEffect,
   useRef,
   useState,
+  type ImgHTMLAttributes,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { ChevronLeft, ChevronRight, ImageOff, Play, X } from "lucide-react";
 import type {
@@ -95,6 +97,61 @@ function coverageText(meta: Meta) {
   return "Which retained frames visual analysis reviewed was not recorded.";
 }
 
+const retryDelays = [1000, 2000, 4000];
+const noPreview = (
+  <span className="cf-noimg">
+    <ImageOff aria-hidden="true" />
+    No preview
+  </span>
+);
+
+/** Spreads retries of neighbouring cards so they don't arrive as one burst. */
+function retryStagger(sampleId: string) {
+  return (Number(sampleId.slice(-6)) % 12) * 90;
+}
+
+/**
+ * A lazy image that retries transient failures, such as proxy rate limits
+ * during a lazy-load burst, before showing its fallback. Key it by `src`.
+ */
+function RetryImage({
+  src,
+  stagger,
+  fallback,
+  ...props
+}: Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "onError"> & {
+  src: string;
+  stagger: number;
+  fallback: ReactNode;
+}) {
+  const [attempt, setAttempt] = useState(0);
+  const [waiting, setWaiting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  if (failed) return fallback;
+  return (
+    <img
+      {...props}
+      key={attempt}
+      src={src}
+      style={waiting ? { visibility: "hidden" } : undefined}
+      onError={() => {
+        const delay = retryDelays[attempt];
+        if (delay === undefined) {
+          setFailed(true);
+          return;
+        }
+        setWaiting(true);
+        timer.current = window.setTimeout(() => {
+          setWaiting(false);
+          setAttempt(attempt + 1);
+        }, delay + stagger);
+      }}
+    />
+  );
+}
+
 function cardLabel(frame: PublicGalleryFrame) {
   return `Frame at ${frameTime(frame.timestampSeconds)}, ${shortLabels[frame.reason]}${frame.summaryFrame ? ", summary frame" : ""}`;
 }
@@ -121,7 +178,6 @@ export function FramesPane({
   >(null);
   const [focusIndex, setFocusIndex] = useState(0);
   const [viewer, setViewer] = useState<number | null>(null);
-  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const alive = useRef(true);
   const galleryId = useRef<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -396,10 +452,6 @@ export function FramesPane({
           >
             {frames.map((frame, index) => {
               const skippedFrame = !frame.retained;
-              const preview =
-                frame.thumbnailUrl && !failed.has(frame.sampleId)
-                  ? frame.thumbnailUrl
-                  : null;
               return (
                 <li key={frame.sampleId}>
                   <button
@@ -418,21 +470,18 @@ export function FramesPane({
                     }}
                   >
                     <span className="cf-thumb">
-                      {preview ? (
-                        <img
-                          src={preview}
+                      {frame.thumbnailUrl ? (
+                        <RetryImage
+                          key={frame.thumbnailUrl}
+                          src={frame.thumbnailUrl}
+                          stagger={retryStagger(frame.sampleId)}
+                          fallback={noPreview}
                           alt=""
                           loading="lazy"
                           decoding="async"
-                          onError={() =>
-                            setFailed((set) => new Set(set).add(frame.sampleId))
-                          }
                         />
                       ) : (
-                        <span className="cf-noimg">
-                          <ImageOff aria-hidden="true" />
-                          No preview
-                        </span>
+                        noPreview
                       )}
                       {frame.summaryFrame && (
                         <span className="cf-badge">Summary frame</span>
@@ -481,11 +530,7 @@ export function FramesPane({
           total={total}
           framesPerSecond={meta.framesPerSecond}
           coverage={meta.coverage}
-          preview={
-            viewerFrame.thumbnailUrl && !failed.has(viewerFrame.sampleId)
-              ? viewerFrame.thumbnailUrl
-              : null
-          }
+          preview={viewerFrame.thumbnailUrl}
           canPlay={canPlay}
           canLoadMore={current?.nextOffset !== null}
           onStep={async (direction) => {
@@ -608,9 +653,16 @@ function FrameViewer({
         </div>
         <div className="cf-viewer-img">
           {preview ? (
-            <img
-              key={frame.sampleId}
+            <RetryImage
+              key={preview}
               src={preview}
+              stagger={0}
+              fallback={
+                <span className="cf-noimg">
+                  <ImageOff aria-hidden="true" />
+                  Preview couldn't be loaded
+                </span>
+              }
               alt={`Saved preview of the video at ${time}`}
             />
           ) : (

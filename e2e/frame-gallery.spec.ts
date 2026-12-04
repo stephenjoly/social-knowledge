@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Locator } from "@playwright/test";
 import { videoReviewAccount } from "../scripts/video-review-fixture.js";
 import type { FrameGalleryResponse } from "../src/frame-gallery.js";
 
@@ -20,6 +20,36 @@ async function captureApi(page: Page, url: string) {
   return page.request.get(url, {
     headers: { cookie: `${session!.name}=${session!.value}` },
   });
+}
+async function loadedImage(image: Locator) {
+  await expect(image).toHaveCount(1);
+  await expect
+    .poll(
+      () =>
+        image.evaluate((node) => {
+          const image = node as HTMLImageElement;
+          return image.complete && image.naturalWidth > 0;
+        }),
+      { timeout: 12_000 },
+    )
+    .toBe(true);
+}
+async function previewFits(page: Page) {
+  const image = page.getByTestId("frame-viewer").locator("img");
+  await loadedImage(image);
+  const fits = await image.evaluate((node) => {
+    const image = node as HTMLImageElement;
+    const box = image.parentElement!.getBoundingClientRect();
+    const rect = image.getBoundingClientRect();
+    return (
+      getComputedStyle(image).objectFit === "contain" &&
+      rect.top >= box.top - 1 &&
+      rect.left >= box.left - 1 &&
+      rect.bottom <= box.bottom + 1 &&
+      rect.right <= box.right + 1
+    );
+  });
+  expect(fits).toBe(true);
 }
 async function findCapture(page: Page, title: string) {
   const response = await captureApi(page, "/api/v1/captures?limit=50");
@@ -118,6 +148,7 @@ test("Frames: retained/all filters, skipped cards, keyboard and playback", async
   await expect(
     page.getByRole("button", { name: "Play from here", exact: true }),
   ).toBeVisible();
+  await previewFits(page);
   await page.screenshot({
     path: "artifacts/frame-gallery/synthetic-enlarged-mobile.png",
     fullPage: true,
@@ -178,7 +209,9 @@ test("Frames: actual reel preserves all 34 samples and all summary representativ
   await page.getByRole("tab", { name: "Frames", exact: true }).click();
   await expect(page.locator("[data-frame-sample]")).toHaveCount(34);
   await page.getByRole("button", { name: /All sampled/ }).click();
+  await expect(page.locator("[data-frame-sample]")).toHaveCount(34);
   await expect(page.locator('[data-frame-retained="false"]')).toHaveCount(0);
+  await loadedImage(page.locator("[data-frame-sample]").first().locator("img"));
   await page.screenshot({
     path: "artifacts/frame-gallery/actual-reel-desktop.png",
     fullPage: true,
@@ -192,6 +225,7 @@ test("Frames: actual reel preserves all 34 samples and all summary representativ
       frame.timestampSeconds === second.representativeFrame.timestampSeconds,
   )!;
   await page.locator(`[data-frame-sample="${frame.sampleId}"]`).click();
+  await previewFits(page);
   await page.screenshot({
     path: "artifacts/frame-gallery/actual-second-item.png",
     fullPage: true,
@@ -202,6 +236,7 @@ test("Frames: actual reel preserves all 34 samples and all summary representativ
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+  await previewFits(page);
   await page.screenshot({
     path: "artifacts/frame-gallery/actual-reel-mobile.png",
     fullPage: true,
@@ -223,6 +258,15 @@ test("Frames: long gallery loads bounded pages and discloses limited observation
   await page
     .locator('[data-frame-sample="sample-000061"]')
     .scrollIntoViewIfNeeded();
+  for (let index = 54; index < 62; index++) {
+    await loadedImage(
+      page
+        .locator(
+          '[data-frame-sample="sample-' + String(index).padStart(6, "0") + '"]',
+        )
+        .locator("img"),
+    );
+  }
   await page.screenshot({
     path: "artifacts/frame-gallery/long-gallery-pagination.png",
     fullPage: true,
@@ -293,4 +337,38 @@ test("Frames: changing gallery versions restarts pagination from the beginning",
     .getByRole("button", { name: "Load more frames", exact: true })
     .click();
   await expect(page.locator("[data-frame-sample]")).toHaveCount(62);
+});
+
+test("Frames: portrait preview fits and recovers from a transient rate limit", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  let attempts = 0;
+  await page.route(
+    "**/frame-galleries/*/frames/sample-000000",
+    async (route) => {
+      attempts++;
+      if (attempts === 1)
+        await route.fulfill({
+          status: 429,
+          headers: { "Retry-After": "1" },
+          body: "Too Many Requests",
+        });
+      else
+        await route.fulfill({
+          status: 200,
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="216" height="384"><rect width="216" height="384" fill="blue"/><rect x="0" y="340" width="216" height="44" fill="red"/></svg>',
+        });
+    },
+  );
+  await openCapture(page, "Frame selection — synthetic demo");
+  await page.getByRole("tab", { name: "Frames", exact: true }).click();
+  const card = page.locator('[data-frame-sample="sample-000000"]');
+  await loadedImage(card.locator("img"));
+  expect(attempts).toBeGreaterThan(1);
+  await card.click();
+  await previewFits(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await previewFits(page);
 });

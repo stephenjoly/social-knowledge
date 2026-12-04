@@ -96,9 +96,12 @@
   outline-offset: -1px;
 }
 .cf-thumb img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
+  max-width: none;
   object-fit: contain;
 }
 .cf-card:hover .cf-thumb {
@@ -239,17 +242,21 @@
 }
 .cf-viewer-img {
   position: relative;
-  display: grid;
-  place-items: center;
+  flex: none;
   height: min(52dvh, 460px);
   border-radius: var(--radius-card);
   overflow: hidden;
   background: #1f2421;
 }
+/* Pinned to the box: a percentage height inside an auto track would follow
+   the image's own height and clip portrait frames. */
 .cf-viewer-img img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
+  max-width: none;
   object-fit: contain;
 }
 .cf-viewer-meta {
