@@ -10,6 +10,10 @@
     }
   },
   "scripts": {
+    "Video understanding preview": {
+      "type": "service",
+      "command": "VIDEO_UNDERSTANDING_REVIEW=true APP_URL=\"$PASEO_SERVICE_VIDEO_UNDERSTANDING_PREVIEW_URL\" npx tsx scripts/qa-server.ts"
+    },
     "Website preview": {
       "type": "service",
       "command": "APP_URL=\"$PASEO_SERVICE_WEBSITE_PREVIEW_URL\" npx tsx scripts/qa-server.ts"

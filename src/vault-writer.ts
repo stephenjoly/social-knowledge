@@ -89,6 +89,14 @@ export class VaultWriter {
       "",
       "## Evidence",
       "",
+      ...(input.analysis.videoUnderstanding ? [
+        `Audio: ${input.analysis.videoUnderstanding.audio.description}`,
+        "",
+        `Transcript relevance: ${input.analysis.videoUnderstanding.transcriptRelevance.explanation}`,
+        "",
+        ...input.analysis.videoUnderstanding.coverage.warnings.map(warning => `Note: ${warning}`),
+        "",
+      ] : []),
       ...(input.analysis.evidence.length
         ? input.analysis.evidence.map((item) => {
             const timestamp =

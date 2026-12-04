@@ -456,6 +456,9 @@ test("keyboard trap, nested filing Escape, retained detail content and genuine s
     note.getByRole("tab", { name: "Note", exact: true }),
   ).toBeFocused();
   await page.keyboard.press("End");
+  await expect(note.getByRole("tab", { name: "Frames", exact: true })).toBeFocused();
+  await expect(note.getByRole("tab", { name: "Frames", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowLeft");
   await expect(
     note.getByRole("tab", { name: /^Details\s*\d+$/ }),
   ).toBeFocused();

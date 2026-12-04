@@ -243,6 +243,12 @@ uses its public site base. Brand assets are generated from the existing mark and
 self-hosted typeface by `scripts/generate-brand-assets.mjs`, then synchronized
 with `scripts/sync-landing-site.mjs`.
 
+## Visual video summaries
+
+Video captures examine timestamped images as well as the transcript. Demonstrated objects, actions and readable labels inform the title and takeaways. Unrelated background lyrics are excluded from the knowledge brief while the original transcript remains available. Relevant narration is retained even when a video is a talking head or static scene. Audio classification reports uncertainty when unavailable.
+
+Automatic similar-print search is out of scope. Creator bio/source-link retrieval is deferred; the summary may retain a source-supported direction to the creator’s bio. Existing captures require explicit reanalysis; a release does not silently rewrite the archive. Frame sampling and long-video coverage have limits described in [video operations](video-understanding.md).
+
 ### Copying one capture
 
 The opened note’s Copy menu offers Summary, Transcript, Brief for AI, and All
