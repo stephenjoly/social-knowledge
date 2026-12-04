@@ -9,6 +9,7 @@ import { seedUiFixture } from "./ui-fixture.js";
 import type { AskService } from "../src/ask.js";
 import { seedAskReviewFixture, syntheticReviewAsk } from "../src/ask-review-fixture.js";
 import { seedVideoReviewFixture } from "./video-review-fixture.js";
+import { seedFrameGalleryFixture } from "./frame-gallery-fixture.js";
 
 const root = await mkdtemp(path.join(os.tmpdir(), "social-knowledge-qa-"));
 const config = testConfig(root);
@@ -19,6 +20,7 @@ await mkdir(path.dirname(config.databasePath), { recursive: true });
 const store = new JobStore(config.databasePath);
 if (process.env.VIDEO_UNDERSTANDING_REVIEW === "true") {
   await seedVideoReviewFixture(store, config);
+  await seedFrameGalleryFixture(store, config);
   globalThis.fetch = (async () => { throw new Error("Synthetic video review blocks outbound provider requests"); }) as typeof fetch;
 }
 let syntheticAsk: Pick<AskService, "answer"> | undefined;

@@ -40,6 +40,7 @@ import {
   sentenceCase,
 } from "./knowledge-shared";
 import { CaptureCopyMenu } from "./capture-copy-menu";
+import { FramesPane } from "./capture-frames";
 import {
   formatDuration,
   languageName,
@@ -50,11 +51,15 @@ import {
 import "../knowledge.css";
 import "../note-viewer.css";
 
-type NoteTab = "note" | "transcript" | "details";
+type NoteTab = "note" | "transcript" | "details" | "frames";
 const tabs: Array<{ id: NoteTab; label: string }> = [
   { id: "note", label: "Note" },
   { id: "transcript", label: "Transcript" },
   { id: "details", label: "Details" },
+];
+const videoTabs: Array<{ id: NoteTab; label: string }> = [
+  ...tabs,
+  { id: "frames", label: "Frames" },
 ];
 function savedLabel(iso: string, now = new Date()) {
   const saved = new Date(iso);
@@ -243,7 +248,14 @@ export function Detail({
     });
     media.focus({ preventScroll: true });
   }
+  function playFrame(seconds: number) {
+    play(seconds);
+    // On phones the video scrolls away above the tabs; bring it back.
+    if (matchMedia("(max-width: 760px)").matches)
+      dialogRef.current?.scrollTo({ top: 0 });
+  }
   const video = capture?.assets.find((asset) => asset.kind === "video");
+  const noteTabs = capture?.sourceType === "video" ? videoTabs : tabs;
   const thumbnail = capture?.assets.find((asset) => asset.kind === "thumbnail");
   const images =
     capture?.assets.filter((asset) => asset.kind === "image") ?? [];
@@ -592,28 +604,28 @@ export function Detail({
                 role="tablist"
                 aria-label="Note sections"
                 onKeyDown={(event) => {
-                  const current = tabs.findIndex((item) => item.id === tab);
+                  const current = noteTabs.findIndex((item) => item.id === tab);
                   const next =
                     event.key === "Home"
                       ? 0
                       : event.key === "End"
-                        ? tabs.length - 1
+                        ? noteTabs.length - 1
                         : event.key === "ArrowRight"
-                          ? (current + 1) % tabs.length
+                          ? (current + 1) % noteTabs.length
                           : event.key === "ArrowLeft"
-                            ? (current + tabs.length - 1) % tabs.length
+                            ? (current + noteTabs.length - 1) % noteTabs.length
                             : null;
                   if (next === null) return;
                   event.preventDefault();
                   event.stopPropagation();
-                  const target = tabs[next]!;
+                  const target = noteTabs[next]!;
                   selectTab(target.id);
                   dialogRef.current
                     ?.querySelector<HTMLElement>(`#tab-${target.id}`)
                     ?.focus({ preventScroll: true });
                 }}
               >
-                {tabs.map((item) => (
+                {noteTabs.map((item) => (
                   <button
                     type="button"
                     role="tab"
@@ -911,6 +923,24 @@ export function Detail({
                   </div>
                 </dl>
               </div>
+              {capture.sourceType === "video" && (
+                <div
+                  className="nv-pane"
+                  role="tabpanel"
+                  id="pane-frames"
+                  aria-labelledby="tab-frames"
+                  tabIndex={0}
+                  hidden={tab !== "frames"}
+                >
+                  <FramesPane
+                    key={capture.id}
+                    captureId={capture.id}
+                    active={tab === "frames"}
+                    canPlay={Boolean(video && !mediaError)}
+                    onPlay={playFrame}
+                  />
+                </div>
+              )}
             </div>
           </>
         ) : (

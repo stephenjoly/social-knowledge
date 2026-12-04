@@ -14,6 +14,10 @@ Search your Inbox and narrow it by platform, category, or topic. Switch between 
 
 Open a capture to review its takeaways, recommendations, and transcript alongside the saved media. Creator attribution and the original source link stay with the note, so you can check the context.
 
+For video captures, open **Frames** to browse the saved samples. **Retained** shows the frames kept after similarity filtering; **All sampled** also shows skipped frames in gray with their reason. Timestamps include half seconds, and **Summary frame** marks an image selected to represent an item in the note. Open any card for a larger preview, then choose **Play from here** to watch that moment in the archived video. Arrow keys move between frames; Escape closes the larger preview.
+
+Sampling does not save every encoded video frame. The tab reports the interval and how many retained frames visual analysis actually reviewed; longer videos may use an overview. Large galleries load in pages. Older captures may have no saved frame history and are not automatically reanalyzed.
+
 ![Capture detail showing a synthetic saved clip with its source, extracted takeaways, recommendations, and transcript controls.](../screenshots/capture-detail-framed.png)
 
 ## Ask your archive, then follow the sources

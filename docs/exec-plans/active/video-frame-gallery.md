@@ -28,15 +28,23 @@ Persist bounded small gallery thumbnails for sampled frames plus a versioned sel
 Manual keep/drop editing, changing dedup thresholds, new sampling/AI-analysis behavior, automatic old-capture backfill, frame exports, creator bio/Printables discovery, production rollout and bulk archive changes. This approval covers implementation and an isolated review preview, not production deployment.
 
 ## Implementation progress
-Continuing the unmerged PR86 branch and already-isolated preview because this feature depends on its video pipeline. Fetched staging is contained by the current branch. Sampler work is delegated with separate file ownership; a second backend worker owns persistence and API services, and the parent owns their ingestion/reanalysis integration. Cursor authentication currently blocks the required Opus UI worker; user has been asked to reconnect while backend work proceeds.
+Continuing the unmerged PR86 branch and already-isolated preview because this feature depends on its video pipeline. Fetched staging is contained by the current branch. Sampler work is delegated with separate file ownership; a second backend worker owns persistence and API services, and the parent owns their ingestion/reanalysis integration. Cursor authentication was restored by Stephen. Opus5.5 through Cursor now owns the Frames interface; a separate Codex worker owns synthetic fixtures and the parent owns browser acceptance.
 
 
 ### Backend milestone
 - Sampler saves final decisions and bounded thumbnails; 57 focused sampler tests pass with real FFmpeg.
 - Capture orchestration assigns immutable gallery references. Reanalysis stages adjacent private artifacts and supports apply/retry/rollback without changing originals.
 - Integration verification: 32 worker/reanalysis tests pass; TypeScript passes at this checkpoint.
-- UI and deployed acceptance remain pending Cursor authentication. No gallery UI is deployed yet; do not treat backend completion as feature completion.
+- UI implementation is complete; final deployed browser acceptance remains pending at this checkpoint.
 - Backend milestone full `npm run check`: passed, 658 tests across 57 files, including real FFmpeg.
 - Read-only backend review: no actionable findings; 137 focused tests passed across eight files. Review scope covers backend only.
 - Supplied reel local extraction/storage: 34 sampled, 34 retained and 34 retrievable thumbnails, timestamps 0–16.5s. This does not replace the pending deployed gallery/model acceptance.
 - Metadata reads verify all saved thumbnail digests on each page, bounded at 32 MiB; individual thumbnail reads validate one image plus the bounded manifest. No cache is introduced.
+
+### UI and live evidence preparation
+- Cursor authentication restored; required Opus UI worker now owns the three scoped web files.
+- Synthetic fixtures are ready: 12 samples/four retained/eight real similarity drops, plus a clearly authored 62-card/three-observation pagination example. The legacy bag demo stays without frame history.
+- Isolated preview real reel was explicitly reanalyzed with the new gallery pipeline. Reviewed result again recovered all three numbered accessories, music-only audio and unrelated lyrics; all 34 samples were retained/observed and all thumbnails served through the authenticated API. Summary timestamps are 6, 11.5 and 16.5 seconds. Applied only this reviewed capture; private repair manifest and prior result remain available for rollback.
+- Six gallery browser tests cover filtering, skipped-card inspection, keyboard/focus/playback, mobile layout, legacy history, bounded pagination, failure recovery, version changes and real-reel representatives. Five local journeys pass; the sixth requires the deployed real reel. The existing modal keyboard and evidence-seeking regression tests also pass.
+- Full `npm run check` passes: 660 tests across 58 files, TypeScript, build and documentation checks.
+- Early desktop visual inspection passed: existing modal layout, readable counts/reasons, gray skipped cards and uncropped previews. Final preview comparison remains pending.
