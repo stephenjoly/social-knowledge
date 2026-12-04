@@ -22,7 +22,7 @@ describe("VideoObserver", () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "video-observer-"));
     try {
       const file = path.join(directory, "frame.jpg"); await writeFile(file, "synthetic-image");
-      const create = vi.fn().mockResolvedValueOnce({ output_text: JSON.stringify(answer()) }).mockResolvedValueOnce({ output_text: JSON.stringify(answer("frame-24", 24)) }).mockResolvedValueOnce({ output_text: JSON.stringify({ supportingFrames: [{ frameId: "frame-0", timestampSeconds: 0 }, { frameId: "frame-24", timestampSeconds: 24 }], representativeFrame: { frameId: "frame-0", timestampSeconds: 0 }, resourceIntent: "none", resourceEvidence: "" }) });
+      const create = vi.fn().mockResolvedValueOnce({ output_text: JSON.stringify({ ...answer(), limitations: ["The remainder of this action is outside this batch."] }) }).mockResolvedValueOnce({ output_text: JSON.stringify(answer("frame-24", 24)) }).mockResolvedValueOnce({ output_text: JSON.stringify({ supportingFrames: [{ frameId: "frame-0", timestampSeconds: 0 }, { frameId: "frame-24", timestampSeconds: 24 }], representativeFrame: { frameId: "frame-0", timestampSeconds: 0 }, resourceIntent: "none", resourceEvidence: "" }) });
       const client = vi.fn(() => ({ responses: { create } }) as unknown as OpenAI);
       const observer = new VideoObserver(client, "vision", { audioObserver: { observe: async () => audio } });
       expect(client).not.toHaveBeenCalled();
@@ -39,6 +39,8 @@ describe("VideoObserver", () => {
       ]);
       expect(callCounts).toEqual([0, 1, 2, 3]);
       expect(result.sampling).toEqual(input.sampling);
+      expect(result.limitations).toContain("Batch 1 (0–23s): The remainder of this action is outside this batch.");
+      expect(JSON.parse(create.mock.calls[0]![0].input[0].content[0].text)).toMatchObject({ totalBatches: 2, batchRangeSeconds: [0, 23] });
       const { sampling: _sampling, ...stored } = result;
       const url = "https://www.printables.com/model/123-synthetic";
       const resources = { status: "found", message: "Archived discovery", resources: [{ itemId: "item-1", title: "Synthetic", url, match: "similar", query: "synthetic", retrievedAt: "2026-12-01T00:00:00Z", sources: [{ url, title: "Synthetic" }] }] };

@@ -102,7 +102,7 @@ export class VideoObserver implements VisualObserver {
     const deadline = Date.now() + 240_000;
     for (let offset = 0; offset < selected.length; offset += 24) {
       const frames = selected.slice(offset, offset + 24);
-      const content: OpenAI.Responses.ResponseInputContent[] = [{ type: "input_text", text: JSON.stringify({ playbookVersion: VIDEO_PLAYBOOK_VERSION, transcript, sourceDescription: media.metadata.description, audio, chronologicalBatch: offset / 24 + 1 }) }];
+      const content: OpenAI.Responses.ResponseInputContent[] = [{ type: "input_text", text: JSON.stringify({ playbookVersion: VIDEO_PLAYBOOK_VERSION, transcript, sourceDescription: media.metadata.description, audio, chronologicalBatch: offset / 24 + 1, totalBatches: Math.ceil(selected.length / 24), batchRangeSeconds: [frames[0]!.timestampSeconds, frames.at(-1)!.timestampSeconds] }) }];
       for (const frame of frames) {
         const bytes = await readFile(frame.path);
         totalBytes += bytes.length;
@@ -267,6 +267,6 @@ export class VideoObserver implements VisualObserver {
         sampledTimestamps: selected.map(frame => frame.timestampSeconds), durationSeconds: media.metadata.durationSeconds, warnings },
       items, transcriptRelevance: { kind: relevance, explanation: batches.map(batch => batch.transcriptRelevance.explanation).join("\n"), basis: "cross_modal_inference" },
       audio, representativeTimestampSeconds: items[0]?.representativeFrame.timestampSeconds ?? selected[0]!.timestampSeconds,
-      limitations: [...warnings, ...aggregationWarnings, ...new Set(batches.flatMap(batch => batch.limitations))] });
+      limitations: [...warnings, ...aggregationWarnings, ...batches.flatMap((batch, index) => batch.limitations.map(text => `Batch ${index + 1} (${selected[index * 24]!.timestampSeconds}–${selected[Math.min(selected.length - 1, index * 24 + 23)]!.timestampSeconds}s): ${text}`))] });
   }
 }
