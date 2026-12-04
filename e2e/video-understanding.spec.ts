@@ -31,7 +31,8 @@ test("Actual reel: three grounded accessories and processing evidence", async ({
   expect(understanding.coverage.observedFrameCount).toBe(34);
   expect(understanding.audio.kind).toBe("music_only");
   expect(understanding.transcriptRelevance.kind).toBe("unrelated");
-  expect(understanding.items).toHaveLength(3);
+  const sections = new Set(understanding.items.flatMap((item: { visibleText: string[] }) => item.visibleText.filter(text => /^[123]\/3$/.test(text.trim())).map(text => text.trim())));
+  expect([...sections].sort()).toEqual(["1/3", "2/3", "3/3"]);
   expect(understanding.resources).toBeUndefined();
   const inventory = understanding.items.map((item: { name: string; function: string }) => `${item.name} ${item.function}`).join("\n");
   expect(inventory).toMatch(/bottle/i);
@@ -51,4 +52,14 @@ test("Actual reel: three grounded accessories and processing evidence", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: "artifacts/video-understanding/actual-reel-mobile.png", fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
+  await page.locator(`[data-job-row="${capture.jobId}"]`).click();
+  await page.getByRole("button", { name: "Show timing and logs", exact: true }).click();
+  const logs = page.getByRole("list", { name: "Processing log entries" });
+  await expect(logs).toContainText("Video frames: sampled 34, retained 34 at 2 fps");
+  await expect(logs).toContainText("Video observation: 34 of 34 frames observed");
+  await expect(logs).toContainText("Overall job run 1");
+  await page.screenshot({ path: "artifacts/video-understanding/actual-reel-activity.png", fullPage: true });
 });

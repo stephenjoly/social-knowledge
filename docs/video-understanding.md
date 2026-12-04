@@ -14,6 +14,8 @@ New video captures sample the complete video at two frames per second through 12
 - Every retained image is observed for short videos. Above 240 retained frames, the observer uses an evenly distributed overview through the end and records a coverage warning. Even two-frame-per-second sampling can miss faster events; deduplication does not establish semantic equivalence.
 - Audio observation covers the whole clip through 30 seconds, otherwise first/middle/last ten-second windows. It reports those ranges and an unknown result on failure; it cannot certify all audio in a long video.
 
+Numbered demonstrations may contain multiple physical components. The summary groups their verified functions under the exact visible section marker while preserving separate observations and timestamped evidence. Acceptance checks section/function coverage rather than requiring one raw observation per accessory. Batch-local uncertainty is scoped to its time range and must not override evidence from later batches.
+
 Safe provenance is stored alongside the analysis and included in full knowledge projections. It contains timestamps and source URLs, never local frame paths. The note records audio/relevance and coverage limitations. Activity logs report sampling/retention counts, observation progress, audio classification and item count. Overall job run numbers refer to the whole pipeline, not repeated attempts at each step.
 
 ## Reanalyze one archived capture

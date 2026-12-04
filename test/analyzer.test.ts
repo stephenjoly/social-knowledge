@@ -122,3 +122,23 @@ it.each([
   expect(result.takeaways).toHaveLength(Math.min(names.length + 1, 8));
   expect(result.takeaways.join("\n")).not.toContain("not supplied");
 });
+
+it("groups distinct physical components under their observed numbered demonstration", async () => {
+  const { VIDEO_PLAYBOOK_VERSION } = await import("../src/video-playbook.js");
+  const items = ["Zipper connector", "Bottle ring"].map((name, index) => {
+    const frame = { frameId: `frame-${index}`, timestampSeconds: index };
+    return { id: `item-${index}`, name, function: `Component function ${index}.`, actions: [], visibleText: ["1/3"], supportingFrames: [frame], representativeFrame: frame, uncertainties: [], resourceIntent: "none" as const, resourceEvidence: "" };
+  });
+  const observation: import("../src/video-observer.js").VideoUnderstanding = {
+    version: 1, playbookVersion: VIDEO_PLAYBOOK_VERSION,
+    coverage: { mode: "complete_retained", retainedFrameCount: 2, observedFrameCount: 2, sampledTimestamps: [0, 1], durationSeconds: 2, warnings: [] },
+    items, transcriptRelevance: { kind: "unrelated", explanation: "Music", basis: "cross_modal_inference" },
+    audio: { kind: "music_only", description: "Music", basis: "audio_model", sampledRanges: [] }, representativeTimestampSeconds: 0, limitations: [],
+  };
+  const create = vi.fn().mockResolvedValue({ output_text: JSON.stringify({ title: "Bottle attachment", synopsis: "Parts assemble together.", whyUseful: null, takeaways: ["Zipper connector: incomplete model description"], topics: [], entities: [], recommendations: [], claimsNeedingVerification: [], evidence: [], classification: { primaryDomain: "Other", country: null, city: null, subcategory: "Other", secondaryTopics: [], confidence: 0.5 } }) });
+  const media = { framePaths: ["private-path"], frames: [{ path: "private-path", timestampSeconds: 0 }], metadata: { comments: [], webpageUrl: "https://instagram.com/reel/test", uploader: null, description: null } } as unknown as ProcessedMedia;
+  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "", null);
+  expect(result.takeaways).toEqual(["1/3 — Zipper connector: Component function 0. Bottle ring: Component function 1."]);
+  expect(result.videoUnderstanding?.items).toHaveLength(2);
+  expect(result.evidence).toHaveLength(2);
+});

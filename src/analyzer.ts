@@ -169,7 +169,22 @@ export class Analyzer {
       // names repeat or overlap. Never filter newly appended inventory entries.
       const originalTakeaways = result.takeaways.filter(text =>
         !videoUnderstanding.items.some(item => text.toLowerCase().includes(item.name.toLowerCase())));
-      const groundedTakeaways = videoUnderstanding.items.map(item => item.name + ": " + item.function);
+      // Numbered demonstrations can contain several distinct physical parts.
+      // Keep their functions together without pretending the parts are identical.
+      const sections = new Map<string, { marker: string | null; statements: string[] }>();
+      for (const item of videoUnderstanding.items) {
+        const markers = [...new Set(item.visibleText.flatMap(text => {
+          const match = /^(?:section\s+)?([1-9]\d{0,2})\s*\/\s*([1-9]\d{0,2})$/i.exec(text.trim());
+          return match && Number(match[1]) <= Number(match[2]) ? [`${Number(match[1])}/${Number(match[2])}`] : [];
+        }))];
+        const marker = markers.length === 1 ? markers[0]! : null;
+        const key = marker ? "section:" + marker : "item:" + item.id;
+        const section = sections.get(key) ?? { marker, statements: [] };
+        section.statements.push(item.name + ": " + item.function);
+        sections.set(key, section);
+      }
+      const groundedTakeaways = [...sections.values()].map(section =>
+        (section.marker ? section.marker + " — " : "") + section.statements.join(" "));
       const takeaways = [...groundedTakeaways, ...originalTakeaways];
       result.takeaways = takeaways.length <= 8 ? takeaways : [...takeaways.slice(0, 7), takeaways.slice(7).join(" ")];
       for (const item of videoUnderstanding.items) {
