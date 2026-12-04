@@ -27,7 +27,6 @@ import {
 import { useDialogFocus } from "../components/use-dialog-focus";
 import type {
   AppTab,
-  Capture,
   LibraryNode,
   LibraryNodeDetail,
   NoteOpeningContext,
@@ -39,37 +38,23 @@ import {
   platformName,
   sentenceCase,
 } from "./knowledge-shared";
+import { CaptureCopyMenu } from "./capture-copy-menu";
+import {
+  formatDuration,
+  languageName,
+  noteLists,
+  type CaptureNote,
+  type Filing,
+} from "./capture-copy";
 import "../knowledge.css";
 import "../note-viewer.css";
 
-type CaptureNote = Capture & {
-  durationSeconds?: number | null;
-  analysis: Capture["analysis"] & {
-    classification?: { primaryDomain?: string | null } | null;
-  };
-};
-type Filing =
-  | { state: "loading" }
-  | { state: "filed"; nodeId: string; path: string[] }
-  | { state: "unfiled" }
-  | { state: "error" };
 type NoteTab = "note" | "transcript" | "details";
 const tabs: Array<{ id: NoteTab; label: string }> = [
   { id: "note", label: "Note" },
   { id: "transcript", label: "Transcript" },
   { id: "details", label: "Details" },
 ];
-function languageName(code: string) {
-  try {
-    return new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-function formatDuration(seconds: number) {
-  const whole = Math.floor(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
 function savedLabel(iso: string, now = new Date()) {
   const saved = new Date(iso);
   const time = saved.toLocaleTimeString("en-GB", {
@@ -306,12 +291,7 @@ export function Detail({
       </a>
     </div>
   ) : null;
-  const takeaways = capture?.analysis.takeaways?.length
-    ? capture.analysis.takeaways
-    : (capture?.analysis.recommendations ?? []);
-  const actions = capture?.analysis.takeaways?.length
-    ? capture.analysis.recommendations
-    : [];
+  const { takeaways, actions } = noteLists(capture);
   const claims = capture?.analysis.claimsNeedingVerification ?? [];
   const entities = capture?.analysis.entities ?? [];
   const canMove = filing.state === "filed" || filing.state === "unfiled";
@@ -588,7 +568,12 @@ export function Detail({
               </section>
             )}
             <header className="nv-head">
-              <h1 id="capture-note-title">{capture.title}</h1>
+              <div className="nv-title-row">
+                <h1 id="capture-note-title">{capture.title}</h1>
+                {capture.id === id && (
+                  <CaptureCopyMenu key={id} capture={capture} filing={filing} />
+                )}
+              </div>
               <div className="nv-meta">
                 <span>{creatorHandle(capture.creator)}</span>
                 <span className="dot">{sourceKind(capture)}</span>
