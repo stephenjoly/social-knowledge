@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
-import { Analyzer } from "./analyzer.js";
+import { createVideoAnalyzer } from "./video-analyzer-factory.js";
 import { buildApp } from "./app.js";
+import { FrameGalleryStore } from "./frame-gallery-store.js";
 import { MediaArchive } from "./archive.js";
 import { loadConfig } from "./config.js";
 import { JobStore } from "./db.js";
@@ -13,7 +14,6 @@ import { EventHub } from "./events.js";
 import { Notifier } from "./notifier.js";
 import { migrateLegacyCaptures } from "./legacy.js";
 import { Translator } from "./translator.js";
-import { TitleGenerator } from "./title-generator.js";
 import { LibraryPublisher } from "./library-publisher.js";
 import { PlatformConnectionService } from "./platform-connections.js";
 import { AiProviderService } from "./ai-providers.js";
@@ -51,14 +51,14 @@ const worker = new JobWorker(
   {
     store,
     downloader: new MediaDownloader(config, platformConnections),
-    processor: new MediaProcessor(),
+    processor: new MediaProcessor(undefined, { maxDurationSeconds: config.maxDurationSeconds }),
     transcriber: new Transcriber(
       (userId) => aiProviders.client(userId, "openai").client,
     ),
     translator: new Translator(generationClient, config),
-    titleGenerator: new TitleGenerator(generationClient, config),
-    analyzer: new Analyzer(generationClient, config),
+    analyzer: createVideoAnalyzer(aiProviders, config),
     archive: new MediaArchive(config),
+    frameGalleries: new FrameGalleryStore(config.mediaDir),
     vaultWriter: new VaultWriter(config.vaultDir),
     events,
     notifier: new Notifier(config),

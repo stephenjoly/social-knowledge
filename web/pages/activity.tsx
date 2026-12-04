@@ -30,6 +30,7 @@ import type {
 import { formatPreciseDuration } from "../shared/format";
 import { ActionButton, Card, Select, cx } from "../components/ui/primitives";
 import "../activity.css";
+import { safeVideoProgressMessage } from "../../src/activity";
 
 export const activityStages: ActivityStageName[] = [
   "added",
@@ -279,21 +280,23 @@ export function safeActivityEvent(event: ActivityEvent): ActivityEvent | null {
     ? activityLogLabels[event.status]
     : null;
   if (!label) return null;
+  const eventLabel = event.status === "queued" && event.message === "Manual retry requested"
+    ? "Manual retry requested"
+    : event.status === "queued" && event.message === "Retry scheduled"
+      ? "Automatic retry scheduled"
+      : label;
+  const message = event.status === "failed"
+    ? event.failureCode && Object.hasOwn(failureCopy, event.failureCode)
+      ? `${failureCopy[event.failureCode]!.title}. ${failureCopy[event.failureCode]!.message}`
+      : "The cause was not recorded for this job run."
+    : safeActivityMessages.has(event.message ?? "")
+      ? event.message
+      : safeVideoProgressMessage(event.message, "display");
   return {
     ...event,
     attempt: Number.isSafeInteger(event.attempt) && (event.attempt ?? 0) > 0 ? event.attempt : null,
-    label: event.status === "queued" && event.message === "Manual retry requested"
-      ? "Manual retry requested"
-      : event.status === "queued" && event.message === "Retry scheduled"
-        ? "Automatic retry scheduled"
-        : label,
-    message: event.status === "failed"
-      ? event.failureCode && Object.hasOwn(failureCopy, event.failureCode)
-        ? `${failureCopy[event.failureCode]!.title}. ${failureCopy[event.failureCode]!.message}`
-        : "The cause was not recorded for this attempt."
-      : safeActivityMessages.has(event.message ?? "")
-        ? event.message
-        : null,
+    label: eventLabel,
+    message: message === eventLabel ? null : message,
   };
 }
 
@@ -611,7 +614,8 @@ export function ActivityView({
   const safeEvents = events
     .map(safeActivityEvent)
     .filter((event): event is ActivityEvent => event !== null);
-  const showAttempts = new Set(safeEvents.map((event) => event.attempt ?? 0)).size > 1;
+  const manualRetryCount = safeEvents.filter(event => event.label === "Manual retry requested").length;
+  const showAttempts = new Set(safeEvents.flatMap((event) => event.attempt ? [event.attempt] : [])).size > 1;
 
   async function copyActivityLogs() {
     const text = safeEvents
@@ -619,7 +623,7 @@ export function ActivityView({
         [
           formatEventTime(event.createdAt),
           event.label,
-          event.attempt ? `Attempt ${event.attempt}` : null,
+          event.attempt ? `Overall job run ${event.attempt}` : null,
           event.message,
           formatEventDuration(event),
         ]
@@ -984,16 +988,16 @@ export function ActivityView({
                 <div className="activity-log">
                   <div className="activity-log-head">
                     <h3>Processing log</h3>
-                    {showAttempts && <span>Includes previous attempts</span>}
+                    {showAttempts && <span>Includes previous job runs</span>}
                   </div>
                   {failedStage(selectedJob) && (
                     <p className="activity-attempts">
                       Stopped at: {activityStageCopy[failedStage(selectedJob)!]}
                     </p>
                   )}
-                  {selectedJob.attempts > 0 && (
+                  {manualRetryCount > 0 && (
                     <p className="activity-attempts">
-                      Download attempts this run: {selectedJob.attempts}
+                      Manual retries requested in these logs: {manualRetryCount}
                     </p>
                   )}
                   {detailsLoading && events.length === 0 ? (
@@ -1008,7 +1012,7 @@ export function ActivityView({
                           <span>
                             {event.label}
                             {event.message && ` · ${event.message}`}
-                            {showAttempts && event.attempt && ` · attempt ${event.attempt}`}
+                            {event.attempt && ` · Overall job run ${event.attempt}`}
                           </span>
                         </li>
                       ))}

@@ -582,6 +582,18 @@ describe("API", () => {
     expect(
       filteredCaptures.json().captures.map((item: { id: string }) => item.id),
     ).toEqual([captured.id]);
+    const legacyFrames = await app.inject({
+      method: "GET", url: `/api/v1/captures/${captured.id}/frames`,
+      headers: { cookie: cookie! },
+    });
+    expect(legacyFrames.statusCode).toBe(200);
+    expect(legacyFrames.json()).toEqual({ gallery: null, reason: "not_recorded" });
+    for (const url of [
+      `/api/v1/captures/${captured.id}/frames`,
+      `/api/v1/captures/${captured.id}/frame-galleries/00000000-0000-4000-8000-000000000000/frames/sample-000000`,
+    ]) {
+      expect((await app.inject({ method: "GET", url })).statusCode).toBe(401);
+    }
     const bearer = { authorization: `Bearer ${createdKey.json().token}` };
     const search = await app.inject({
       method: "GET",

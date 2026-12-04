@@ -8,6 +8,7 @@ import tar from "tar-stream";
 import type { AppConfig } from "./config.js";
 import type { JobStore } from "./db.js";
 import type { CaptureRecord } from "./types.js";
+import { videoUnderstandingSchema } from "./video-observer.js";
 
 export type KnowledgeFilters = {
   topic?: string | undefined;
@@ -93,6 +94,7 @@ export function captureKnowledge(
     capturedAt: capture.createdAt,
   };
   if (compact) return base;
+  const video = videoUnderstandingSchema.safeParse(capture.analysis.videoUnderstanding);
   return {
     ...base,
     description: capture.description,
@@ -103,6 +105,7 @@ export function captureKnowledge(
     evidence: capture.analysis.evidence,
     claimsNeedingVerification: capture.analysis.claimsNeedingVerification,
     classification: capture.analysis.classification,
+    ...(video.success ? { videoUnderstanding: video.data } : {}),
     assets: capture.assets.map(({ kind, mimeType, sizeBytes, position }) => ({
       kind,
       mimeType,

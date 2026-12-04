@@ -1,89 +1,80 @@
-import OpenAI from "openai";
-import { Analyzer } from "./analyzer.js";
-import { loadConfig } from "./config.js";
-import { JobStore } from "./db.js";
-import type { ProcessedMedia } from "./types.js";
-import { VaultWriter } from "./vault-writer.js";
+import type { ReanalysisScope } from "./reanalysis.js";
+import { Reanalysis } from "./reanalysis.js";
 
-const config = loadConfig();
-const store = new JobStore(config.databasePath);
-const analyzer = new Analyzer(
-  new OpenAI({ apiKey: config.openAiApiKey }),
-  config,
-);
-const vaultWriter = new VaultWriter(config.vaultDir);
-const captures = store.listCaptures({ limit: 100 }).captures;
-let completed = 0;
-let failed = 0;
+export type ReprocessCommand = ReanalysisScope & {
+  mode: "dry-run" | "apply" | "rollback";
+};
+export type ReprocessRuntimeFactory = (command: ReprocessCommand) => Promise<{
+  reanalysis: Reanalysis;
+  close(): void | Promise<void>;
+}>;
 
-for (const summary of captures) {
-  const capture = store.getCapture(summary.id);
-  if (!capture) continue;
-  const job = store.get(capture.jobId);
-  if (!job) {
-    failed += 1;
-    console.error(JSON.stringify({ captureId: capture.id, status: "missing_job" }));
-    continue;
+export const reprocessUsage =
+  "reprocess --owner <id> --capture <id> (--dry-run <manifest> | --apply <manifest> | --rollback <manifest>)";
+
+export function parseReprocessArgs(args: string[]): ReprocessCommand {
+  if (args.length !== 6) throw new Error(reprocessUsage);
+  const options = new Map<string, string>();
+  const allowed = [
+    "--owner",
+    "--capture",
+    "--dry-run",
+    "--apply",
+    "--rollback",
+  ];
+  for (let index = 0; index < args.length; index += 2) {
+    const flag = args[index]!;
+    const value = args[index + 1];
+    if (
+      !allowed.includes(flag) ||
+      options.has(flag) ||
+      !value ||
+      value.startsWith("--")
+    )
+      throw new Error(reprocessUsage);
+    options.set(flag, value);
   }
-  const video = capture.assets.find((asset) => asset.kind === "video");
-  const audio = capture.assets.find((asset) => asset.kind === "audio");
-  const thumbnail = capture.assets.find((asset) => asset.kind === "thumbnail");
-  const uploadDate = capture.publishedAt?.replaceAll("-", "") ?? null;
-  const media: ProcessedMedia = {
-    workDir: config.workDir,
-    videoPath: video?.path ?? "",
-    audioPath: audio?.path ?? null,
-    thumbnailPath: thumbnail?.path ?? null,
-    framePaths: [],
-    metadata: {
-      id: capture.sourceId,
-      platform: capture.platform,
-      title: capture.title,
-      description: capture.description,
-      uploader: capture.creator,
-      uploaderUrl: capture.creatorUrl,
-      webpageUrl: capture.sourceUrl,
-      uploadDate,
-      durationSeconds: capture.durationSeconds,
-      comments: capture.comments,
-    },
+  const ownerUserId = options.get("--owner");
+  const captureId = options.get("--capture");
+  const modes = (["dry-run", "apply", "rollback"] as const).filter((mode) =>
+    options.has(`--${mode}`),
+  );
+  if (
+    !ownerUserId ||
+    !captureId ||
+    modes.length !== 1 ||
+    !/^[a-zA-Z0-9_-]{1,200}$/.test(ownerUserId) ||
+    !/^[a-zA-Z0-9_-]{1,200}$/.test(captureId)
+  )
+    throw new Error(reprocessUsage);
+  const mode = modes[0]!;
+  return {
+    ownerUserId,
+    captureId,
+    mode,
+    manifestPath: options.get(`--${mode}`)!,
   };
-
-  try {
-    const analysis = await analyzer.analyze(
-      media,
-      capture.translatedTranscript || capture.transcript,
-      job.userNote,
-    );
-    const notePath = await vaultWriter.write({
-      job,
-      media,
-      transcript: capture.transcript,
-      sourceLanguage: capture.sourceLanguage,
-      translatedTranscript: capture.translatedTranscript,
-      translationLanguage: capture.translationLanguage,
-      analysis,
-      archivedVideoPath: video?.path ?? "",
-      archivedAudioPath: audio?.path ?? null,
-      archivedThumbnailPath: thumbnail?.path ?? null,
-    });
-    store.replaceCaptureAnalysis(capture.id, analysis, notePath);
-    completed += 1;
-    console.log(
-      JSON.stringify({ captureId: capture.id, status: "complete", title: analysis.title }),
-    );
-  } catch (error) {
-    failed += 1;
-    console.error(
-      JSON.stringify({
-        captureId: capture.id,
-        status: "failed",
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
-  }
 }
 
-store.close();
-console.log(JSON.stringify({ total: captures.length, completed, failed }));
-if (failed) process.exitCode = 1;
+/** Composition is injected so CLI dry-runs share ingestion's owner-scoped
+ * video analyzer. Apply/rollback need no AI credentials and call no models.
+ */
+export async function runReprocessCli(
+  args: string[],
+  factory: ReprocessRuntimeFactory,
+): Promise<{
+  status: "planned" | "applied" | "rolled-back";
+  planHash?: string;
+}> {
+  const command = parseReprocessArgs(args);
+  const runtime = await factory(command);
+  try {
+    if (command.mode === "dry-run")
+      return await runtime.reanalysis.dryRun(command);
+    if (command.mode === "apply")
+      return await runtime.reanalysis.apply(command);
+    return await runtime.reanalysis.rollback(command);
+  } finally {
+    await runtime.close();
+  }
+}

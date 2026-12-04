@@ -24,6 +24,18 @@ import {
 
 type Row = Record<string, unknown>;
 
+export type ReanalysisState = {
+  capture: CaptureRecord;
+  job: JobRecord;
+  assignment: {
+    nodeId: string;
+    confidence: number;
+    assignedBy: string;
+    updatedAt: string;
+  } | null;
+  facets: string[];
+};
+
 function persistedFailureCode(code: string): FailureCode {
   return (failureCodes as readonly string[]).includes(code)
     ? (code as FailureCode)
@@ -1359,6 +1371,130 @@ export class JobStore {
         } as unknown as LibraryNode)
       : null;
   }
+  /** Complete owner-scoped compare-and-swap state for reversible maintenance. */
+  ownedReanalysisState(
+    ownerUserId: string,
+    captureId: string,
+  ): ReanalysisState {
+    const capture = this.getOwnedCapture(ownerUserId, captureId);
+    const job = capture && this.getOwned(ownerUserId, capture.jobId);
+    if (!capture || !job) throw new Error("Owned capture not found");
+    const facets = this.database
+      .prepare(
+        "SELECT label FROM capture_library_facets WHERE capture_id=? ORDER BY label",
+      )
+      .all(captureId) as Array<{ label: string }>;
+    return {
+      capture,
+      job,
+      assignment: this.libraryAssignment(captureId) ?? null,
+      facets: facets.map((row) => row.label),
+    };
+  }
+
+  /** The synchronous callback journals the new state and publishes its note before commit.
+   * A crash can leave either note version; the caller's durable journal repairs it.
+   * Never pass an async callback: SQLite must remain in this transaction throughout.
+   */
+  commitOwnedReanalysis(
+    ownerUserId: string,
+    captureId: string,
+    expected: ReanalysisState,
+    change: { analysis: AnalysisResult } | { restore: ReanalysisState },
+    beforeCommit: (state: ReanalysisState) => void,
+  ): ReanalysisState {
+    return this.database
+      .transaction(() => {
+        const current = this.ownedReanalysisState(ownerUserId, captureId);
+        if (JSON.stringify(current) !== JSON.stringify(expected))
+          throw new Error("Stale reanalysis state");
+        if ("analysis" in change) {
+          this.replaceCaptureAnalysis(
+            captureId,
+            change.analysis,
+            current.capture.notePath,
+          );
+          if (current.assignment?.assignedBy !== "manual") {
+            this.database
+              .prepare("DELETE FROM capture_library_facets WHERE capture_id=?")
+              .run(captureId);
+            this.assignClassification(
+              captureId,
+              change.analysis.classification,
+            );
+          }
+        } else {
+          const previous = change.restore;
+          if (
+            previous.capture.id !== captureId ||
+            previous.capture.ownerUserId !== ownerUserId ||
+            previous.job.id !== current.job.id ||
+            previous.job.ownerUserId !== ownerUserId
+          )
+            throw new Error("Invalid owned restore state");
+          const capture = previous.capture;
+          this.database
+            .prepare(
+              "UPDATE captures SET title=?,synopsis=?,why_useful=?,analysis_json=?,topics_text=?,entities_text=?,note_path=? WHERE id=? AND owner_user_id=?",
+            )
+            .run(
+              capture.title,
+              capture.synopsis,
+              capture.whyUseful,
+              JSON.stringify(capture.analysis),
+              capture.topics.join(" "),
+              capture.entities.map((entity) => entity.name).join(" "),
+              capture.notePath,
+              captureId,
+              ownerUserId,
+            );
+          this.database
+            .prepare(
+              "UPDATE jobs SET display_title=?,updated_at=? WHERE id=? AND owner_user_id=?",
+            )
+            .run(
+              previous.job.displayTitle,
+              previous.job.updatedAt,
+              current.job.id,
+              ownerUserId,
+            );
+          this.database
+            .prepare("DELETE FROM capture_library WHERE capture_id=?")
+            .run(captureId);
+          if (previous.assignment) {
+            const assignment = previous.assignment;
+            this.database
+              .prepare(
+                "INSERT INTO capture_library(capture_id,node_id,confidence,assigned_by,updated_at) VALUES(?,?,?,?,?)",
+              )
+              .run(
+                captureId,
+                assignment.nodeId,
+                assignment.confidence,
+                assignment.assignedBy,
+                assignment.updatedAt,
+              );
+          }
+          this.database
+            .prepare("DELETE FROM capture_library_facets WHERE capture_id=?")
+            .run(captureId);
+          for (const label of previous.facets)
+            this.database
+              .prepare(
+                "INSERT INTO capture_library_facets(capture_id,label) VALUES(?,?)",
+              )
+              .run(captureId, label);
+          this.indexCapture(captureId);
+        }
+        const next = this.ownedReanalysisState(ownerUserId, captureId);
+        const result: unknown = beforeCommit(next);
+        if (result && typeof (result as { then?: unknown }).then === "function")
+          throw new Error("Reanalysis commit callback must be synchronous");
+        return next;
+      })
+      .immediate();
+  }
+
   replaceCaptureAnalysis(
     captureId: string,
     analysis: AnalysisResult,

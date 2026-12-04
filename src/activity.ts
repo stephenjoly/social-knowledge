@@ -48,7 +48,7 @@ export type ActivityJob = {
 export type ActivityEvent = {
   id: string;
   status: JobStatus;
-  /** One-indexed when the persisted history proves an attempt boundary. */
+  /** Overall job run, one-indexed when history proves the retry boundary. */
   attempt: number | null;
   createdAt: string;
   label: string;
@@ -108,6 +108,51 @@ const safeMessages = new Set([
   "Retry scheduled",
   "AI title ready; extracting detailed knowledge",
 ]);
+
+/** Strictly revalidate controlled progress tokens or their API display copy. */
+export function safeVideoProgressMessage(
+  value: string | null,
+  format: "token" | "display" = "token",
+): string | null {
+  if (!value || value.length > 160 || value.trim() !== value) return null;
+  const count = (text: string) => /^(0|[1-9]\d{0,3})$/.test(text) &&
+    Number(text) <= 7200 && String(Number(text)) === text;
+  const frames = format === "token"
+    ? /^video_frames:([^:]+):([^:]+):([^:]+)$/.exec(value)
+    : /^Video frames: sampled (\S+), retained (\S+) at (\S+) fps$/.exec(value);
+  if (frames) {
+    const [, sampled = "", retained = "", rate = ""] = frames;
+    const fps = Number(rate);
+    if (!count(sampled) || !count(retained) || Number(retained) > Number(sampled) ||
+      rate.trim() !== rate || !/^(0|[1-4])(\.\d{1,18})?$/.test(rate) ||
+      !Number.isFinite(fps) || fps <= 0 || fps > 4)
+      return null;
+    return `Video frames: sampled ${Number(sampled)}, retained ${Number(retained)} at ${rate} fps`;
+  }
+  const observation = format === "token"
+    ? /^video_observation:([^:]+):([^:]+)$/.exec(value)
+    : /^Video observation: (\S+) of (\S+) frames observed$/.exec(value);
+  if (observation) {
+    const [, completed = "", total = ""] = observation;
+    if (!count(completed) || !count(total) || Number(completed) > Number(total)) return null;
+    return `Video observation: ${Number(completed)} of ${Number(total)} frames observed`;
+  }
+  const audioCopy: Record<string, string> = {
+    music_only: "Video audio: music only",
+    speech: "Video audio: speech",
+    speech_with_music: "Video audio: speech with music",
+    silence: "Video audio: silence",
+    unknown: "Video audio: unknown",
+  };
+  for (const [classification, copy] of Object.entries(audioCopy))
+    if (value === (format === "token" ? `video_audio:${classification}` : copy)) return copy;
+  const items = format === "token"
+    ? /^video_items:([^:]+)$/.exec(value)
+    : /^Video knowledge: (\S+) grounded items$/.exec(value);
+  if (items && count(items[1] ?? "")) return `Video knowledge: ${Number(items[1])} grounded items`;
+  return value === (format === "token" ? "video_summary:ready" : "Video summary ready")
+    ? "Video summary ready" : null;
+}
 
 const retryQueueMessages = new Set([
   "Manual retry requested",
@@ -250,14 +295,23 @@ function projectTimeline(events: JobEventRecord[]): TimelineEvent[] {
   return timeline;
 }
 
+function terminalTime(status: JobStatus, timeline: TimelineEvent[], updatedAt: string, now: number) {
+  const last = timeline.at(-1);
+  // Metadata edits and reanalysis can update the job after processing ended.
+  // The terminal event is the processing boundary whenever it is available.
+  return ((status === "complete" || status === "failed") && last?.status === status
+    ? timestamp(last.createdAt)
+    : null) ?? timestamp(updatedAt) ?? now;
+}
+
 function projectEvents(
   job: JobRecord,
   events: JobEventRecord[],
   now: number,
 ): ActivityEvent[] {
   const status = safeStatus(job.status);
-  const terminalAt = timestamp(job.updatedAt) ?? now;
   const timeline = projectTimeline(events);
+  const terminalAt = terminalTime(status, timeline, job.updatedAt, now);
   const currentFailureCode =
     job.status === "failed" ? safeFailureCode(job.errorCode) : null;
   return timeline.map((event, index) => {
@@ -304,7 +358,9 @@ function projectEvents(
       attempt: event.attempt,
       createdAt: event.createdAt,
       label: labels[eventStatus],
-      message: safeMessages.has(event.message ?? "") ? event.message : null,
+      message: safeMessages.has(event.message ?? "")
+        ? event.message
+        : safeVideoProgressMessage(event.message),
       failureCode,
       durationMs,
       state,
@@ -323,7 +379,7 @@ function projectStages(
   const currentEvents = currentAttempt === null
     ? timeline.filter((event) => event.attempt === null)
     : timeline.filter((event) => event.attempt === currentAttempt);
-  const terminalAt = timestamp(updatedAt) ?? now;
+  const terminalAt = terminalTime(status, currentEvents, updatedAt, now);
   const durations = new Map<ActivityStageName, number>();
   const incompleteDurations = new Set<ActivityStageName>();
   const reached: ActivityStageName[] = [];

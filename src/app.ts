@@ -43,6 +43,8 @@ import {
 } from "./ai-providers.js";
 import { AskService } from "./ask.js";
 import { ASK_ATTEMPT_TIMEOUT_MS } from "./ask-limits.js";
+import { FrameGalleryStore } from "./frame-gallery-store.js";
+import { registerFrameGalleryRoutes } from "./frame-gallery-routes.js";
 import { registerOAuth } from "./oauth.js";
 import { registerMcp } from "./mcp.js";
 import {
@@ -1206,6 +1208,10 @@ export function buildApp(
           return reply.code(403).send({ error: "invalid_origin" });
       }
     });
+    registerFrameGalleryRoutes(
+      protectedApi, store, new FrameGalleryStore(config.mediaDir),
+      request => auth.user(request)!.id,
+    );
     const requireAdmin = (request: any, reply: any) => {
       const user = auth.user(request)!;
       if (user.role !== "admin") {

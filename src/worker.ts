@@ -5,6 +5,7 @@ import type { MediaDownloader } from "./downloader.js";
 import type { MediaProcessor } from "./media-processor.js";
 import type { Transcriber } from "./transcriber.js";
 import type { Analyzer } from "./analyzer.js";
+import type { FrameGalleryStore } from "./frame-gallery-store.js";
 import type { MediaArchive } from "./archive.js";
 import type { VaultWriter } from "./vault-writer.js";
 import { rm, stat } from "node:fs/promises";
@@ -13,9 +14,10 @@ import type { EventHub } from "./events.js";
 import type { Notifier } from "./notifier.js";
 import { normalizeFailure } from "./failures.js";
 import type { Translator } from "./translator.js";
-import type { TitleGenerator } from "./title-generator.js";
 import type { LibraryPublisher } from "./library-publisher.js";
 import type { AiProviderService } from "./ai-providers.js";
+import { safeVideoProgressMessage } from "./activity.js";
+import type { JobStatus } from "./types.js";
 
 export function videoMimeType(videoPath: string) {
   switch (path.extname(videoPath).toLowerCase()) {
@@ -38,9 +40,9 @@ interface WorkerServices {
   processor: MediaProcessor;
   transcriber: Transcriber;
   translator: Translator;
-  titleGenerator: TitleGenerator;
   analyzer: Analyzer;
   archive: MediaArchive;
+  frameGalleries: Pick<FrameGalleryStore, "create">;
   vaultWriter: VaultWriter;
   events: EventHub;
   notifier: Notifier;
@@ -132,6 +134,12 @@ export class JobWorker {
           status: "processing",
         });
         const media = await this.services.processor.process(download);
+        const progress = (status: JobStatus, message: string) => {
+          if (!safeVideoProgressMessage(message)) throw new Error("Invalid video progress event");
+          this.services.store.addEvent(job.id, status, message);
+          this.services.events.publish("job", { id: job.id, status });
+        };
+        if (media.sampling) progress("processing", `video_frames:${media.sampling.sampledFrameCount}:${media.sampling.retainedFrameCount}:${media.sampling.framesPerSecond}`);
         let transcript = "";
         let sourceLanguage: string | null = null;
         let translatedTranscript: string | null = null;
@@ -173,33 +181,38 @@ export class JobWorker {
           id: job.id,
           status: "analyzing",
         });
-        try {
-          const earlyTitle = await this.services.titleGenerator.generate(
-            media,
-            translatedTranscript || transcript,
-          );
-          this.services.store.setDisplayTitle(
-            job.id,
-            earlyTitle,
-            "AI title ready; extracting detailed knowledge",
-          );
-          this.services.events.publish("job", {
-            id: job.id,
-            status: "analyzing",
-            displayTitle: earlyTitle,
-          });
-        } catch (error) {
-          log.warn({ err: error }, "early title generation failed; continuing");
-        }
+        // A transcript-only early title can mistake background lyrics for the
+        // subject. Publish the title after visual evidence has been considered.
         const analysis = await this.services.analyzer.analyze(
           media,
           translatedTranscript || transcript,
           job.userNote,
+          event => {
+            switch (event.kind) {
+              case "observation": progress("analyzing", `video_observation:${event.completed}:${event.total}`); break;
+              case "audio": progress("analyzing", `video_audio:${event.classification}`); break;
+              case "items": progress("analyzing", `video_items:${event.count}`); break;
+              case "summary": progress("analyzing", "video_summary:ready"); break;
+            }
+          },
         );
         this.services.store.setDisplayTitle(job.id, analysis.title);
+        const representative = media.frames?.find(
+          frame => frame.timestampSeconds === analysis.videoUnderstanding?.representativeTimestampSeconds,
+        );
+        if (representative) media.thumbnailPath = representative.path;
 
         this.services.store.setStatus(job.id, "writing");
         this.services.events.publish("job", { id: job.id, status: "writing" });
+        // Gallery references are assigned by the runtime, never by model output.
+        delete analysis.frameGalleryId;
+        if (media.frameGallery) {
+          analysis.frameGalleryId = await this.services.frameGalleries.create(
+            { ownerUserId: job.ownerUserId, jobId: job.id },
+            media.frameGallery,
+            analysis.videoUnderstanding,
+          );
+        }
         const archived = await this.services.archive.store(job.id, media);
         const resultNotePath = await this.services.vaultWriter.write({
           job,
