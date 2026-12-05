@@ -12,6 +12,7 @@ import {
   Hourglass,
   LoaderCircle,
   PlugZap,
+  RefreshCw,
   RotateCcw,
   Settings2,
   TriangleAlert,
@@ -31,6 +32,14 @@ import { formatPreciseDuration } from "../shared/format";
 import { ActionButton, Card, Select, cx } from "../components/ui/primitives";
 import "../activity.css";
 import { safeVideoProgressMessage } from "../../src/activity";
+import {
+  failedBeforePublication,
+  isActiveRun,
+  pendingPublicationMessage,
+  reprocessSteps,
+  runStepIndex,
+  type ReprocessRun,
+} from "../shared/reprocess";
 
 export const activityStages: ActivityStageName[] = [
   "added",
@@ -412,6 +421,119 @@ function Tracker({ job }: { job: ActivityJob }) {
   );
 }
 
+/** Reprocessing a saved capture, labelled apart from capture failures. */
+export function reprocessRowStatus(run: ReprocessRun): RowStatus {
+  if (run.status === "complete")
+    return { text: "Reprocessed", next: "Note updated", tone: "done" };
+  if (run.status === "failed")
+    return {
+      text: "Reprocess didn’t finish",
+      next: failedBeforePublication(run)
+        ? "Previous note kept · open it to try again"
+        : "Review the saved capture before retrying",
+      tone: "warn",
+    };
+  if (run.status === "queued")
+    return { text: "Reprocess queued", next: "No action needed", tone: "live" };
+  return {
+    text: `Reprocessing · ${reprocessSteps[runStepIndex(run)]!.label}`,
+    next: pendingPublicationMessage(run) ? "Resuming the saved update" : "No action needed",
+    tone: "live",
+  };
+}
+
+function ReprocessTracker({ run }: { run: ReprocessRun }) {
+  const at = runStepIndex(run);
+  return (
+    <span className="activity-tracker" aria-hidden="true">
+      {reprocessSteps.map((step, index) => (
+        <span
+          key={step.phase}
+          className={`activity-tracker-step ${
+            index < at
+              ? "completed"
+              : index === at
+                ? run.status === "failed"
+                  ? "failed"
+                  : "active"
+                : "queued"
+          }`}
+        />
+      ))}
+    </span>
+  );
+}
+
+function ReprocessCard({
+  runs,
+  onOpenCapture,
+}: {
+  runs: ReprocessRun[];
+  onOpenCapture?: (captureId: string) => void;
+}) {
+  return (
+    <Card
+      className="activity-reprocess"
+      role="region"
+      aria-labelledby="activity-reprocess-title"
+    >
+      <div className="activity-card-head">
+        <div>
+          <h2 id="activity-reprocess-title">Video reprocessing</h2>
+          <p>Saved videos analysed again with your current AI settings. Open one to see its log.</p>
+        </div>
+      </div>
+      <ul className="activity-rows">
+        {runs.map((run) => {
+          const status = reprocessRowStatus(run);
+          const content = (
+            <>
+              <span className="activity-thumb" aria-hidden="true">
+                <RefreshCw size={13} aria-hidden="true" focusable="false" />
+              </span>
+              <span className="activity-row-text">
+                <strong>{run.captureTitle || "Saved video"}</strong>
+                <span>
+                  Reprocess run {run.runNumber} · {formatActivityTime(run.createdAt)}
+                </span>
+              </span>
+              <span className="activity-row-progress">
+                <span className={`activity-row-status ${status.tone}`}>{status.text}</span>
+                <ReprocessTracker run={run} />
+                <span className="activity-row-next">{status.next}</span>
+              </span>
+            </>
+          );
+          return (
+            <li key={run.id}>
+              {onOpenCapture ? (
+                <button
+                  type="button"
+                  className="activity-row"
+                  data-reprocess-run={run.id}
+                  data-reprocess-status={run.status}
+                  title="Open note"
+                  onClick={() => onOpenCapture(run.captureId)}
+                >
+                  {content}
+                </button>
+              ) : (
+                <div
+                  className="activity-row"
+                  data-reprocess-run={run.id}
+                  data-reprocess-status={run.status}
+                >
+                  {content}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
 const stageIcons: Record<ActivityStage["state"], LucideIcon> = {
   completed: CircleCheck,
   active: LoaderCircle,
@@ -457,6 +579,9 @@ export type ActivityViewProps = {
   onSetUpAi: (job: ActivityJob) => void;
   onArchive: (job: ActivityJob) => void;
   onRestore: (job: ActivityJob) => void;
+  /** Reprocess runs; they never join Needs attention or Retry all failed. */
+  reprocessRuns?: ReprocessRun[];
+  onOpenCapture?: (captureId: string) => void;
 };
 
 /** The fixes a failure offers, in the order a user should try them. */
@@ -581,6 +706,8 @@ export function ActivityView({
   onSetUpAi,
   onArchive,
   onRestore,
+  reprocessRuns = [],
+  onOpenCapture,
 }: ActivityViewProps) {
   const [copyFeedback, setCopyFeedback] = useState("");
   const [troubleshooting, setTroubleshooting] = useState(false);
@@ -643,9 +770,17 @@ export function ActivityView({
     }
   }
 
+  const reprocessRunning = reprocessRuns.filter((run) => run.status === "running").length;
+  const reprocessQueued = reprocessRuns.filter((run) => run.status === "queued").length;
+  const shownReprocessRuns =
+    filter === "archived"
+      ? []
+      : filter === "active"
+        ? reprocessRuns.filter(isActiveRun)
+        : reprocessRuns;
   const stats: Array<[string, number, LucideIcon, string]> = [
-    ["Processing", counts.active, LoaderCircle, "processing"],
-    ["Queued", counts.queued, Hourglass, "queued"],
+    ["Processing", counts.active + reprocessRunning, LoaderCircle, "processing"],
+    ["Queued", counts.queued + reprocessQueued, Hourglass, "queued"],
     ["Needs attention", attentionTotal, TriangleAlert, "attention"],
     ["Saved today", counts.savedToday, CircleCheck, "saved"],
   ];
@@ -776,6 +911,10 @@ export function ActivityView({
                 </button>
               )}
             </Card>
+          )}
+
+          {shownReprocessRuns.length > 0 && (
+            <ReprocessCard runs={shownReprocessRuns} onOpenCapture={onOpenCapture} />
           )}
 
           <Card className="activity-captures" role="region" aria-labelledby="activity-captures-title">

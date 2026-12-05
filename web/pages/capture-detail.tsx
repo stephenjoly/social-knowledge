@@ -50,6 +50,7 @@ import {
 } from "./capture-copy";
 import "../knowledge.css";
 import "../note-viewer.css";
+import { useCaptureReprocessUi } from "./capture-reprocess";
 
 type NoteTab = "note" | "transcript" | "details" | "frames";
 const tabs: Array<{ id: NoteTab; label: string }> = [
@@ -116,12 +117,15 @@ export function Detail({
   from = "inbox",
   context,
   onSelect,
+  onOpenSettings,
 }: {
   id: string;
   onClose: () => void;
   from?: AppTab;
   context?: NoteOpeningContext;
   onSelect?: (id: string) => void;
+  /** Opens AI & models when reprocessing needs a provider. */
+  onOpenSettings?: () => void;
   /** Retained for existing callers; all modal closes restore without scrolling. */
   restoreFocus?: boolean;
 }) {
@@ -139,6 +143,9 @@ export function Detail({
   const [photo, setPhoto] = useState(0);
   const [mediaError, setMediaError] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [galleryRevision, setGalleryRevision] = useState(0);
+  const currentId = useRef(id);
+  currentId.current = id;
   const dialogRef = useRef<HTMLElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const readerRef = useRef<HTMLDivElement>(null);
@@ -203,6 +210,28 @@ export function Detail({
       active = false;
     };
   }, [id, attempt]);
+
+  /** Reloads a reprocessed note in place, keeping the open tab and scroll. */
+  async function refreshCapture(captureId: string) {
+    if (captureId !== currentId.current) return;
+    try {
+      const { capture: loaded } = await api<{ capture: CaptureNote }>(
+        `/api/v1/captures/${captureId}`,
+      );
+      if (captureId !== currentId.current) return;
+      setCapture(loaded);
+      setGalleryRevision((value) => value + 1);
+      window.dispatchEvent(new CustomEvent(libraryChangedEvent));
+      try {
+        const result = await findFiling(loaded);
+        if (captureId === currentId.current) setFiling(result);
+      } catch {
+        if (captureId === currentId.current) setFiling({ state: "error" });
+      }
+    } catch {
+      // Keep showing the previous note; reopening it loads the new version.
+    }
+  }
 
   useEffect(() => {
     const media = videoRef.current;
@@ -274,6 +303,18 @@ export function Detail({
         ? "landscape"
         : "portrait";
   const platform = capture ? platformName(capture.platform) : "source";
+  const reprocess = useCaptureReprocessUi({
+    capture: capture?.id === id ? capture : null,
+    platform,
+    onCompleted: (captureId) => void refreshCapture(captureId),
+    onViewFrames: () => {
+      selectTab("frames");
+      dialogRef.current
+        ?.querySelector<HTMLElement>("#tab-frames")
+        ?.focus({ preventScroll: true });
+    },
+    onOpenSettings,
+  });
   const source = capture ? (
     <div className="nv-src">
       <div className="nv-who">
@@ -334,7 +375,8 @@ export function Detail({
       className="nvm-layer"
       ref={layerRef}
       onClick={(event) => {
-        if (event.target === event.currentTarget && !moveOpen) onClose();
+        if (event.target === event.currentTarget && !moveOpen && !reprocess.dialogOpen)
+          onClose();
       }}
     >
       <article
@@ -355,6 +397,7 @@ export function Detail({
         onKeyDown={(event) => {
           if (
             moveOpen ||
+            reprocess.dialogOpen ||
             event.defaultPrevented ||
             event.metaKey ||
             event.ctrlKey ||
@@ -584,7 +627,10 @@ export function Detail({
               <div className="nv-title-row">
                 <h1 id="capture-note-title">{capture.title}</h1>
                 {capture.id === id && (
-                  <CaptureCopyMenu key={id} capture={capture} filing={filing} />
+                  <div className="nv-title-actions">
+                    {reprocess.trigger}
+                    <CaptureCopyMenu key={id} capture={capture} filing={filing} />
+                  </div>
                 )}
               </div>
               <div className="nv-meta">
@@ -596,9 +642,14 @@ export function Detail({
                   </span>
                 ) : null}
                 <span className="dot">{savedLabel(capture.createdAt)}</span>
+                {reprocess.reprocessedLabel && (
+                  <span className="dot">{reprocess.reprocessedLabel}</span>
+                )}
                 <span className="dot">{filingButton}</span>
               </div>
             </header>
+            <div className="rp-slot">{reprocess.panel}</div>
+            {reprocess.announcer}
             <div className="nv-tabs">
               <div
                 role="tablist"
@@ -933,11 +984,12 @@ export function Detail({
                   hidden={tab !== "frames"}
                 >
                   <FramesPane
-                    key={capture.id}
+                    key={`${capture.id}:${galleryRevision}`}
                     captureId={capture.id}
                     active={tab === "frames"}
                     canPlay={Boolean(video && !mediaError)}
                     onPlay={playFrame}
+                    notRecordedAction={reprocess.framesAction}
                   />
                 </div>
               )}
@@ -978,6 +1030,7 @@ export function Detail({
             }}
           />
         )}
+        {capture?.id === id && reprocess.dialog}
       </article>
     </div>
   );

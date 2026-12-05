@@ -21,6 +21,8 @@ import type {
   SettingsTopic,
 } from "./shared/types";
 import { api } from "./shared/api";
+import { useReprocessRuns } from "./shared/reprocess";
+import { libraryChangedEvent } from "./pages/knowledge-shared";
 import { confirmDiscardUnsaved } from "./unsaved-changes";
 import {
   useAskPreferences,
@@ -179,6 +181,11 @@ function App() {
   const ownerId = authState === "ready" ? (user?.id ?? null) : null;
   const conversations = useConversations(ownerId);
   const askPreferences = useAskPreferences(ownerId);
+  const reprocess = useReprocessRuns(ownerId, (run) => {
+    if (run.status !== "complete") return;
+    setInboxRefresh((current) => current + 1);
+    window.dispatchEvent(new CustomEvent(libraryChangedEvent));
+  });
   /** Opening or starting a chat from anywhere shows it on the Ask page. */
   const chats = useMemo<ConversationsController>(
     () => ({
@@ -831,6 +838,10 @@ function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [authState]);
+  const refreshReprocess = reprocess.refresh;
+  useEffect(() => {
+    if (authState === "ready" && tab === "activity") void refreshReprocess();
+  }, [authState, tab, refreshReprocess]);
   useEffect(() => {
     if (authState !== "ready") return;
     if (settingsOpen || tab === "activity") void loadConnectionAttention();
@@ -997,7 +1008,9 @@ function App() {
     returnContext !== null &&
     ((returnContext.kind === "connection" && settingsTopic === "connections") ||
       (returnContext.kind === "setup" && settingsTopic === "ai"));
-  const liveWork = activityCounts.active + activityCounts.queued > 0;
+  const liveWork =
+    activityCounts.active + activityCounts.queued > 0 ||
+    reprocess.runs.some((run) => run.status === "queued" || run.status === "running");
   const renderedGeneration = sessionGeneration.current;
   const returnBanner = showReturnBanner && returnContext && (
     <section
@@ -1052,6 +1065,7 @@ function App() {
         connectionsNeedAttention={connectionsNeedAttention}
         activityCounts={activityCounts}
         activityJobs={activityJobs}
+        reprocessRuns={reprocess.runs}
         userName={user?.displayName || user?.username || "Personal archive"}
         username={user?.username ?? null}
         avatarColor={user?.avatarColor || undefined}
@@ -1139,6 +1153,10 @@ function App() {
               onSetUpAi={setUpAi}
               onArchive={(job) => void setArchived(job, true)}
               onRestore={(job) => void setArchived(job, false)}
+              reprocessRuns={reprocess.runs}
+              onOpenCapture={(captureId) =>
+                openNote(captureId, { captureIds: [captureId], label: "From Activity" })
+              }
             />
           )}
           {tab === "library" && <Library onOpen={openNote} />}
@@ -1163,7 +1181,11 @@ function App() {
       </section>
       {detail && (
         <Detail id={detail} from={tab} context={noteContext ?? undefined}
-          onSelect={setDetail} onClose={() => setDetail(null)} />
+          onSelect={setDetail} onClose={() => setDetail(null)}
+          onOpenSettings={() => {
+            setDetail(null);
+            openSettings("ai");
+          }} />
       )}
       {settingsOpen && (
         <Settings
