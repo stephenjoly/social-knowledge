@@ -21,6 +21,17 @@ URL from the standalone GitHub Pages bundle.
 
 ## System map
 
+Completed-video reprocessing has separate owner-scoped `reprocess_runs` and
+`reprocess_events` tables; it never changes the original completed ingestion job
+into a pending or failed job. Authenticated capture endpoints enqueue one active
+run per capture, snapshot analysis settings and baseline state, and expose safe
+bounded history. The existing `JobWorker` loop alternates ingestion and
+reprocessing under one concurrency guard. `Reanalysis` prepares a private plan
+and publishes through durable journals/backups, preserving original media,
+transcript and manual filing. Interrupted analysis requires explicit retry;
+interrupted publication resumes without repeating paid analysis. Clients poll
+owner-scoped run state and refresh capture/gallery data after completion.
+
 ```text
 Apple Shortcut / browser / MCP client
                  |

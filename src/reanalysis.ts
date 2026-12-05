@@ -21,6 +21,7 @@ import type {
   AnalysisResult,
   DownloadResult,
   ProcessedMedia,
+  VideoProgressCallback,
 } from "./types.js";
 import { FrameGalleryStore } from "./frame-gallery-store.js";
 import { VaultWriter } from "./vault-writer.js";
@@ -186,9 +187,13 @@ export interface ReanalysisDependencies {
       media: ProcessedMedia,
       transcript: string,
       userNote: string | null,
+      onProgress?: VideoProgressCallback,
     ): Promise<AnalysisResult>;
   };
   /** Fault injection at durable boundaries, for deterministic recovery tests. */
+  onVideoProgress?: VideoProgressCallback;
+  onSampling?: (sampled: number, retained: number) => void;
+  onProgress?: (phase: "selecting_frames" | "reviewing_video") => void;
   checkpoint?: (point: "journaled" | "note-written" | "committed") => void;
 }
 
@@ -249,12 +254,31 @@ export class Reanalysis {
 
   dryRun(
     scope: ReanalysisScope,
+    expectedNoteDigest?: string,
   ): Promise<{ status: "planned"; planHash: string }> {
-    return this.withLock(scope, false, () => this.plan(scope));
+    return this.withLock(scope, false, () => this.plan(scope, expectedNoteDigest));
   }
 
   apply(scope: ReanalysisScope): Promise<{ status: "applied" }> {
     return this.withLock(scope, true, () => this.applyPlan(scope));
+  }
+
+  publicationStarted(scope: ReanalysisScope): boolean {
+    const filename = this.manifestPath(scope.manifestPath, true);
+    const raw: unknown = JSON.parse(readFileSync(filename, "utf8"));
+    journalSchema.parse(raw);
+    const journal = raw as Journal;
+    if (
+      hash(JSON.stringify(journal.plan)) !== journal.planHash ||
+      journal.journalHash !== this.journalDigest(journal) ||
+      journal.plan.ownerUserId !== scope.ownerUserId ||
+      journal.plan.captureId !== scope.captureId
+    )
+      throw new Error("Invalid repair journal");
+    return (
+      journal.phase === "applied" ||
+      (journal.phase === "applying" && journal.after !== null)
+    );
   }
 
   rollback(scope: ReanalysisScope): Promise<{ status: "rolled-back" }> {
@@ -263,6 +287,7 @@ export class Reanalysis {
 
   private async plan(
     scope: ReanalysisScope,
+    expectedNoteDigest?: string,
   ): Promise<{ status: "planned"; planHash: string }> {
     this.validateScope(scope);
     const manifest = this.manifestPath(scope.manifestPath, false);
@@ -273,7 +298,12 @@ export class Reanalysis {
     this.assertStateScope(scope, before);
     const note = this.notePath(before);
     const sourceFiles = await this.sourceFiles(before);
-    const beforeNote = readFileSync(note).toString("base64");
+    const noteBytes = readFileSync(note);
+    // Bind the queued snapshot to these exact journal bytes, after asynchronous
+    // source hashing and before processing or paid analysis can begin.
+    if (expectedNoteDigest !== undefined && hash(noteBytes) !== expectedNoteDigest)
+      throw new Error("stale_capture");
+    const beforeNote = noteBytes.toString("base64");
     if (!this.deps.processor || !this.deps.analyzer)
       throw new Error(
         "Reanalysis analyzer and processor are required for dry-run",
@@ -308,18 +338,28 @@ export class Reanalysis {
       };
       // Processing writes only to a private scratch directory, and regenerates
       // real frames from the archived original rather than reusing thumbnails.
+      this.deps.onProgress?.("selecting_frames");
       const media = await this.deps.processor.process({
         workDir: scratch,
         videoPath: video[0]!.path,
         thumbnailPath: null,
         metadata,
       });
+      if (media.sampling)
+        this.deps.onSampling?.(
+          media.sampling.sampledFrameCount,
+          media.sampling.retainedFrameCount,
+        );
       if (!media.framePaths.length)
         throw new Error("Reanalysis requires regenerated video frames");
+      this.deps.onProgress?.("reviewing_video");
       const result = await this.deps.analyzer.analyze(
         media,
         capture.translatedTranscript || capture.transcript,
         before.job.userNote,
+        ...(this.deps.onVideoProgress
+          ? ([this.deps.onVideoProgress] as const)
+          : []),
       );
       const analysis = analysisSchema.parse(result) as AnalysisResult;
       delete analysis.frameGalleryId;

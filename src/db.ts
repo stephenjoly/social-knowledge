@@ -196,6 +196,25 @@ export class JobStore {
     this.database.pragma("journal_mode = WAL");
     this.database.pragma("foreign_keys = ON");
     this.migrate();
+    this.database.exec(`
+      CREATE TABLE IF NOT EXISTS reprocess_runs (
+        id TEXT PRIMARY KEY,
+        owner_user_id TEXT NOT NULL REFERENCES users(id),
+        capture_id TEXT NOT NULL REFERENCES captures(id) ON DELETE CASCADE,
+        selection_json TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        phase TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS reprocess_active_capture
+        ON reprocess_runs(capture_id) WHERE status IN ('queued','running');
+      CREATE TABLE IF NOT EXISTS reprocess_events (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL REFERENCES reprocess_runs(id) ON DELETE CASCADE,
+        payload_json TEXT NOT NULL
+      );
+    `);
   }
   close() {
     this.database.close();

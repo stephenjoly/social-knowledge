@@ -1,3 +1,5 @@
+import { ReprocessStore } from "./reprocess-store.js";
+import { checkSavedVideo, savedNoteDigest } from "./reprocess-runner.js";
 import type { AskSelection } from "./db.js";
 import { createReadStream } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -2233,6 +2235,76 @@ export function buildApp(
                   : 404,
             )
             .send({ error: code });
+        }
+      },
+    );
+    protectedApi.get("/api/v1/reprocess-runs", async (request) => ({
+      runs: new ReprocessStore(store).list(auth.user(request)!.id),
+    }));
+    protectedApi.get(
+      "/api/v1/captures/:id/reprocess",
+      async (request, reply) => {
+        const { id } = z
+          .object({ id: z.string().uuid() })
+          .parse(request.params);
+        const owner = auth.user(request)!.id;
+        if (!store.getOwnedCapture(owner, id))
+          return reply.code(404).send({ error: "not_found" });
+        return { runs: new ReprocessStore(store).list(owner, id) };
+      },
+    );
+    protectedApi.post(
+      "/api/v1/captures/:id/reprocess",
+      async (request, reply) => {
+        const { id } = z
+          .object({ id: z.string().uuid() })
+          .parse(request.params);
+        if (!z.object({}).strict().safeParse(request.body).success)
+          return reply.code(400).send({ error: "invalid_request" });
+        const owner = auth.user(request)!.id;
+        const queue = new ReprocessStore(store);
+        if (!store.getOwnedCapture(owner, id))
+          return reply.code(404).send({ error: "not_found" });
+        const active = queue.active(owner, id);
+        if (active) return { run: active, reused: true };
+        try {
+          await checkSavedVideo(store, config, owner, id);
+          const selection =
+            aiProviderService.settings(owner).selections.analysis;
+          if (
+            !selection ||
+            !aiProviderService.validAskSelection(owner, selection)
+          )
+            return reply
+              .code(428)
+              .send({ error: "analysis_provider_required" });
+          const result = queue.enqueue(
+            owner,
+            id,
+            selection,
+            await savedNoteDigest(store, config, owner, id),
+          );
+          return reply.code(result.reused ? 200 : 202).send(result);
+        } catch (error) {
+          const code = error instanceof Error ? error.message : "";
+          const status =
+            code === "reprocess_queue_full"
+              ? 429
+              : code === "not_found"
+                ? 404
+                : 409;
+          return reply
+            .code(status)
+            .send({
+              error: [
+                "reprocess_queue_full",
+                "not_found",
+                "not_reprocessable",
+                "saved_video_missing",
+              ].includes(code)
+                ? code
+                : "not_reprocessable",
+            });
         }
       },
     );
