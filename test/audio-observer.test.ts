@@ -19,7 +19,15 @@ describe("audio observation", () => {
       const create = vi.fn().mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ kind: "music_only", description: "Singing over a beat; no separate narration." }) } }] });
       const observer = new AudioObserver(() => ({ chat: { completions: { create } } }) as unknown as OpenAI, "test-audio", async args => { await writeFile(args.at(-1)!, "synthetic audio"); });
       expect(await observer.observe(media)).toMatchObject({ kind: "music_only", basis: "audio_model" });
-      expect(create.mock.calls[0]![0].messages[0].content.some((x: {type: string}) => x.type === "input_audio")).toBe(true);
+      expect(create.mock.calls[0]![0]).toMatchObject({
+        model: "test-audio",
+        store: false,
+        modalities: ["text"],
+        max_completion_tokens: 350,
+      });
+      expect(create.mock.calls[0]![0].messages[0].content).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: "input_audio", input_audio: expect.objectContaining({ format: "mp3" }) }),
+      ]));
       create.mockRejectedValue(new Error("private provider diagnostic"));
       const failed = await observer.observe(media);
       expect(failed).toMatchObject({ kind: "unknown", basis: "unavailable" });
