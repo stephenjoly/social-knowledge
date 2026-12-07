@@ -2278,6 +2278,7 @@ export function buildApp(
             return reply
               .code(428)
               .send({ error: "analysis_provider_required" });
+          aiProviderService.assertVideoAnalysisReady(owner, selection);
           const result = queue.enqueue(
             owner,
             id,
@@ -2287,6 +2288,8 @@ export function buildApp(
           return reply.code(result.reused ? 200 : 202).send(result);
         } catch (error) {
           const code = error instanceof Error ? error.message : "";
+          if (["analysis_provider_required", "visual_provider_required"].includes(code))
+            return reply.code(428).send({ error: code });
           const status =
             code === "reprocess_queue_full"
               ? 429

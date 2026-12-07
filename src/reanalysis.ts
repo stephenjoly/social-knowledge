@@ -1,3 +1,4 @@
+import { withManifestLock } from "./reanalysis-lock.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   createReadStream,
@@ -256,7 +257,9 @@ export class Reanalysis {
     scope: ReanalysisScope,
     expectedNoteDigest?: string,
   ): Promise<{ status: "planned"; planHash: string }> {
-    return this.withLock(scope, false, () => this.plan(scope, expectedNoteDigest));
+    return this.withLock(scope, false, () =>
+      this.plan(scope, expectedNoteDigest),
+    );
   }
 
   apply(scope: ReanalysisScope): Promise<{ status: "applied" }> {
@@ -275,10 +278,7 @@ export class Reanalysis {
       journal.plan.captureId !== scope.captureId
     )
       throw new Error("Invalid repair journal");
-    return (
-      journal.phase === "applied" ||
-      (journal.phase === "applying" && journal.after !== null)
-    );
+    return journal.phase === "applied" || journal.phase === "applying";
   }
 
   rollback(scope: ReanalysisScope): Promise<{ status: "rolled-back" }> {
@@ -301,7 +301,10 @@ export class Reanalysis {
     const noteBytes = readFileSync(note);
     // Bind the queued snapshot to these exact journal bytes, after asynchronous
     // source hashing and before processing or paid analysis can begin.
-    if (expectedNoteDigest !== undefined && hash(noteBytes) !== expectedNoteDigest)
+    if (
+      expectedNoteDigest !== undefined &&
+      hash(noteBytes) !== expectedNoteDigest
+    )
       throw new Error("stale_capture");
     const beforeNote = noteBytes.toString("base64");
     if (!this.deps.processor || !this.deps.analyzer)
@@ -491,6 +494,8 @@ export class Reanalysis {
     if (journal.plan.analysis.frameGalleryId !== journal.plan.frameGallery?.id)
       throw new Error("Repair gallery reference mismatch");
     this.ensureBackup(filename, journal);
+    journal.phase = "applying";
+    this.writeJournal(filename, journal);
     if (journal.plan.frameGallery) {
       await new FrameGalleryStore(this.deps.mediaDir).publish(
         { ownerUserId: scope.ownerUserId, jobId: current.job.id },
@@ -498,33 +503,54 @@ export class Reanalysis {
         journal.plan.frameGallery,
       );
     }
-    journal.phase = "applying";
-    this.writeJournal(filename, journal);
-    if (after) {
-      durableWrite(note, Buffer.from(journal.plan.afterNote, "base64"));
-    } else {
-      this.deps.store.commitOwnedReanalysis(
+    this.deps.store.database.transaction(() => {
+      const latest = this.deps.store.ownedReanalysisState(
         scope.ownerUserId,
         scope.captureId,
-        current,
-        { analysis: journal.plan.analysis },
-        (state) => {
-          journal.after = state;
-          this.writeJournal(filename, journal);
-          this.deps.checkpoint?.("journaled");
-          // Recheck the destination inside the DB lock, before replacing the note.
-          if (
-            this.notePath(current) !== note ||
-            ![journal.plan.beforeNote, journal.plan.afterNote].includes(
-              readFileSync(note).toString("base64"),
-            )
-          )
-            throw new Error("Note changed during apply");
-          durableWrite(note, Buffer.from(journal.plan.afterNote, "base64"));
-          this.deps.checkpoint?.("note-written");
-        },
       );
-    }
+      if (!equal(latest, current)) throw new Error("Stale reanalysis state");
+      if (
+        this.notePath(current) !== note ||
+        readFileSync(note).toString("base64") !== noteBody
+      )
+        throw new Error("Note changed during apply");
+      if (after) {
+        if (noteBody !== journal.plan.afterNote)
+          durableWrite(note, Buffer.from(journal.plan.afterNote, "base64"));
+      } else {
+        this.deps.store.commitOwnedReanalysis(
+          scope.ownerUserId,
+          scope.captureId,
+          current,
+          { analysis: journal.plan.analysis },
+          (state) => {
+            journal.after = state;
+            this.writeJournal(filename, journal);
+            this.deps.checkpoint?.("journaled");
+            if (
+              !equal(
+                this.deps.store.ownedReanalysisState(
+                  scope.ownerUserId,
+                  scope.captureId,
+                ),
+                state,
+              )
+            )
+              throw new Error("Stale reanalysis state");
+            // Recheck the destination inside the DB lock, before replacing the note.
+            if (
+              this.notePath(current) !== note ||
+              ![journal.plan.beforeNote, journal.plan.afterNote].includes(
+                readFileSync(note).toString("base64"),
+              )
+            )
+              throw new Error("Note changed during apply");
+            durableWrite(note, Buffer.from(journal.plan.afterNote, "base64"));
+            this.deps.checkpoint?.("note-written");
+          },
+        );
+      }
+    })();
     this.deps.checkpoint?.("committed");
     journal.phase = "applied";
     this.writeJournal(filename, journal);
@@ -586,43 +612,7 @@ export class Reanalysis {
   ): Promise<T> {
     this.validateScope(scope);
     const filename = this.manifestPath(scope.manifestPath, existing);
-    const lock = `${filename}.lock`;
-    const token = `${process.pid}:${randomUUID()}`;
-    try {
-      const stat = lstatSync(lock);
-      if (!stat.isFile() || stat.nlink !== 1 || realpathSync(lock) !== lock)
-        throw new Error("Unsafe reanalysis lock");
-      const previous = readFileSync(lock, "utf8");
-      const pidText = /^(\d+):[a-f0-9-]+$/.exec(previous)?.[1];
-      const pid = pidText ? Number(pidText) : 0;
-      if (!Number.isSafeInteger(pid) || pid <= 0)
-        throw new Error("Invalid reanalysis lock; inspect before removing");
-      let active = true;
-      try {
-        process.kill(pid, 0);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ESRCH") active = false;
-      }
-      if (active) throw new Error("Reanalysis manifest is already in use");
-      // A dead process cannot update its token. Recover only this exact lock.
-      if (readFileSync(lock, "utf8") !== previous)
-        throw new Error("Reanalysis lock changed");
-      unlinkSync(lock);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-    const descriptor = openSync(lock, "wx", 0o600);
-    try {
-      writeFileSync(descriptor, token);
-      fsyncSync(descriptor);
-    } finally {
-      closeSync(descriptor);
-    }
-    try {
-      return await action();
-    } finally {
-      if (readFileSync(lock, "utf8") === token) unlinkSync(lock);
-    }
+    return withManifestLock(filename, action);
   }
 
   private assertStateScope(

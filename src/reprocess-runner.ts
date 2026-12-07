@@ -168,8 +168,7 @@ export async function executeReprocess(
         )
       )
         throw new Error("stale_capture");
-      if (!providers.validAskSelection(row.owner_user_id, selection))
-        throw new Error("analysis_provider_required");
+      providers.assertVideoAnalysisReady(row.owner_user_id, selection);
       queue.update(
         run,
         "selecting_frames",
@@ -207,6 +206,17 @@ export async function executeReprocess(
       run.errorCode = "stale_capture";
       run.errorMessage =
         "Capture changed during processing. Later edits were preserved. Try again.";
+    } else if (
+      error instanceof Error &&
+      ["analysis_provider_required", "visual_provider_required"].includes(
+        error.message,
+      )
+    ) {
+      run.errorCode = error.message;
+      run.errorMessage =
+        error.message === "visual_provider_required"
+          ? "Connect OpenAI in Settings to review video frames."
+          : "Configure an analysis provider in Settings.";
     } else if (run.phase === "selecting_frames")
       run.errorMessage = "Saved video frames could not be prepared. Try again.";
     else if (run.phase === "reviewing_video")
@@ -219,11 +229,20 @@ export async function executeReprocess(
         /* Invalid journals require explicit operator inspection. */
       }
     }
-    if (recoverable) {
+    const lockCode = error instanceof Error ? error.message : "";
+    if (
+      recoverable ||
+      ["reanalysis_lock_busy", "reanalysis_lock_blocked"].includes(lockCode)
+    ) {
       run.errorCode = "publication_pending";
       run.errorMessage =
         "Publication is incomplete. Recovery will resume from the saved update.";
-      queue.update(run, "updating_note", run.errorMessage);
+      if (lockCode === "reanalysis_lock_blocked") {
+        run.errorCode = "recovery_blocked";
+        run.errorMessage =
+          "Recovery requires operator attention. The saved update is preserved.";
+      }
+      queue.update(run, "updating_note", run.errorMessage, true);
     } else queue.update(run, "failed", run.errorMessage);
   }
   return true;

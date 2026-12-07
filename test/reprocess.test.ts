@@ -244,6 +244,7 @@ const selection = {
 };
 const providers = {
   validAskSelection: () => true,
+  assertVideoAnalysisReady: () => {},
   runForUser: (_owner: string, action: () => unknown) => action(),
 } as unknown as AiProviderService;
 function setup() {
@@ -296,6 +297,9 @@ describe("durable video reprocess", () => {
     await executeReprocess(f.store, f.config, providers, f.deps, f.publisher);
     expect(f.queue.list(f.owner.id)[0]!.phase).toBe("updating_note");
     expect(f.queue.list(f.owner.id)[0]!.errorMessage).not.toContain("token");
+    f.store.database
+      .prepare("UPDATE reprocess_runs SET next_retry_at=NULL")
+      .run();
     await executeReprocess(f.store, f.config, providers, f.deps, f.publisher);
     expect(f.analyze).toHaveBeenCalledTimes(1);
     expect(regenerate).toHaveBeenCalledTimes(2);
@@ -334,6 +338,7 @@ it("enforces session ownership, validates body, snapshots settings and reuses an
     selections: { ...settings.selections, analysis: selection },
   });
   vi.spyOn(ai, "validAskSelection").mockReturnValue(selection);
+  vi.spyOn(ai, "assertVideoAnalysisReady").mockImplementation(() => {});
   const app = buildApp(f.config, f.store, new EventHub(), undefined, ai);
   const session = new AuthService(f.store, f.config).issueSession(f.owner)!;
   const other = new AuthService(f.store, f.config).issueSession(f.other)!;
@@ -488,4 +493,290 @@ it("preserves a note edited while source hashing is suspended after queued diges
   expect(f.store.getOwnedCapture(f.owner.id, f.capture.id)?.title).toBe(
     f.capture.title,
   );
+});
+
+it("delays recovery for five seconds, yields to queued work and avoids duplicate events", () => {
+  const f = setup();
+  const { run } = f.queue.enqueue(f.owner.id, f.capture.id, selection);
+  run.errorCode = "publication_pending";
+  run.errorMessage = "Recovery pending.";
+  const now = Date.now();
+  f.queue.update(run, "updating_note", run.errorMessage, true);
+  expect(f.queue.next()).toBeUndefined();
+  const row = f.store.database
+    .prepare("SELECT next_retry_at FROM reprocess_runs WHERE id=?")
+    .get(run.id) as { next_retry_at: string };
+  expect(Date.parse(row.next_retry_at)).toBeGreaterThanOrEqual(now + 5000);
+  f.queue.update(run, "updating_note", run.errorMessage, true);
+  expect(f.queue.list(f.owner.id)[0]!.events).toHaveLength(1);
+  f.store.database
+    .prepare("UPDATE reprocess_runs SET next_retry_at=?")
+    .run(new Date(now - 1).toISOString());
+  expect(f.queue.next()?.id).toBe(run.id);
+});
+
+it.each(["analysis_provider_required", "visual_provider_required"])(
+  "fails queued missing prerequisite %s before processing",
+  async (code) => {
+    const f = setup();
+    f.queue.enqueue(f.owner.id, f.capture.id, selection);
+    const missing = {
+      ...providers,
+      assertVideoAnalysisReady: () => {
+        throw new Error(code);
+      },
+    } as unknown as AiProviderService;
+    await executeReprocess(f.store, f.config, missing, f.deps, f.publisher);
+    expect(f.queue.list(f.owner.id)[0]).toMatchObject({
+      status: "failed",
+      errorCode: code,
+    });
+    expect(f.process).not.toHaveBeenCalled();
+    expect(f.analyze).not.toHaveBeenCalled();
+  },
+);
+
+import { createCipheriv, randomBytes } from "node:crypto";
+function saveSyntheticCredential(
+  f: ReturnType<typeof setup>,
+  provider: "openai" | "cerebras",
+) {
+  const key = createHash("sha256")
+    .update("social-knowledge-ai-provider-credentials\0")
+    .update(f.config.aiCredentialsKey)
+    .digest();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const body = Buffer.concat([
+    cipher.update("synthetic-local-only"),
+    cipher.final(),
+  ]);
+  f.store.saveAiProviderConnection(
+    f.owner.id,
+    provider,
+    Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url"),
+    "synthetic",
+  );
+}
+it("checks real summary and visual credential readability offline at API and runner boundaries", async () => {
+  const f = setup();
+  const ai = new AiProviderService(f.store, f.config);
+  saveSyntheticCredential(f, "cerebras");
+  f.store.saveAiTaskSelections(f.owner.id, {
+    transcriptionProvider: null,
+    transcriptionModel: null,
+    analysisProvider: "cerebras",
+    analysisModel: f.config.cerebrasAnalysisModel,
+    analysisThinkingLevel: null,
+  });
+  const selected = ai.settings(f.owner.id).selections.analysis!;
+  const fetch = vi.fn(() => {
+    throw new Error("network forbidden");
+  });
+  vi.stubGlobal("fetch", fetch);
+  const app = buildApp(f.config, f.store, new EventHub(), undefined, ai);
+  const session = new AuthService(f.store, f.config).issueSession(f.owner)!;
+  const request = {
+    method: "POST" as const,
+    url: `/api/v1/captures/${f.capture.id}/reprocess`,
+    headers: { cookie: `${SESSION_COOKIE}=${session.token}` },
+    payload: {},
+  };
+  try {
+    expect(() => ai.assertVideoAnalysisReady(f.owner.id, selected)).toThrow(
+      "visual_provider_required",
+    );
+    const missing = await app.inject(request);
+    expect(missing.statusCode).toBe(428);
+    expect(missing.json().error).toBe("visual_provider_required");
+    saveSyntheticCredential(f, "openai");
+    expect(() =>
+      ai.assertVideoAnalysisReady(f.owner.id, selected),
+    ).not.toThrow();
+    expect((await app.inject(request)).statusCode).toBe(202);
+    f.store.saveAiProviderConnection(
+      f.owner.id,
+      "openai",
+      "unreadable-synthetic",
+      "synthetic",
+    );
+    expect((await app.inject(request)).statusCode).toBe(200);
+    await executeReprocess(f.store, f.config, ai, f.deps, f.publisher);
+    expect(f.queue.list(f.owner.id)[0]).toMatchObject({
+      status: "failed",
+      errorCode: "visual_provider_required",
+    });
+    expect(f.process).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    f.store.saveAiProviderConnection(
+      f.owner.id,
+      "cerebras",
+      "unreadable-synthetic",
+      "synthetic",
+    );
+    expect(() => ai.assertVideoAnalysisReady(f.owner.id, selected)).toThrow(
+      "analysis_provider_required",
+    );
+  } finally {
+    await app.close();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("migrates the existing reprocess table additively while preserving archive and queued run", () => {
+  const f = setup();
+  f.queue.enqueue(f.owner.id, f.capture.id, selection);
+  f.store.setDisplayTitle(f.job.id, f.capture.title);
+  const state = f.state();
+  f.store.database.exec("ALTER TABLE reprocess_runs DROP COLUMN next_retry_at");
+  f.store.close();
+  const reopened = new JobStore(path.join(f.root, "test.sqlite"));
+  resources.find((r) => r.root === f.root)!.store = reopened;
+  expect(reopened.ownedReanalysisState(f.owner.id, f.capture.id)).toEqual(
+    state,
+  );
+  expect(new ReprocessStore(reopened).list(f.owner.id)).toHaveLength(1);
+  expect(new ReprocessStore(reopened).next()).toBeTruthy();
+  expect(reopened.database.pragma("integrity_check")).toEqual([
+    { integrity_check: "ok" },
+  ]);
+});
+
+it("lets another owner's queued capture proceed while recovery is delayed", () => {
+  const f = setup();
+  const { run } = f.queue.enqueue(f.owner.id, f.capture.id, selection);
+  f.queue.update(run, "updating_note", "Recovery pending", true);
+  const job = f.store.createOrGet({
+    ownerUserId: f.other.id,
+    sourceUrl: f.job.sourceUrl,
+    normalizedUrl: f.job.normalizedUrl,
+    sourceHash: "other-synthetic",
+  }).job;
+  const capture = f.store.createCapture({
+    ...f.capture,
+    job,
+    sourceId: "other-synthetic",
+  })!;
+  const queued = f.queue.enqueue(f.other.id, capture.id, selection);
+  expect(f.queue.next()?.id).toBe(queued.run.id);
+});
+
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { statSync } from "node:fs";
+
+async function pendingAppliedPublication() {
+  const f = setup();
+  const { run } = f.queue.enqueue(f.owner.id, f.capture.id, selection);
+  vi.spyOn(f.publisher, "regenerateAll").mockRejectedValueOnce(
+    new Error("synthetic publication interruption"),
+  );
+  await executeReprocess(f.store, f.config, providers, f.deps, f.publisher);
+  expect(f.queue.list(f.owner.id)[0]).toMatchObject({
+    status: "running",
+    phase: "updating_note",
+    errorCode: "publication_pending",
+  });
+  const manifest = path.join(f.config.dataDir, "reprocess", run.id + ".json");
+  expect(JSON.parse(readFileSync(manifest, "utf8")).phase).toBe("applied");
+  expect(f.analyze).toHaveBeenCalledTimes(1);
+  const makeEligible = () =>
+    f.store.database
+      .prepare("UPDATE reprocess_runs SET next_retry_at=NULL WHERE id=?")
+      .run(run.id);
+  const retryAt = () =>
+    (
+      f.store.database
+        .prepare("SELECT next_retry_at FROM reprocess_runs WHERE id=?")
+        .get(run.id) as { next_retry_at: string }
+    ).next_retry_at;
+  return { ...f, run, manifest, makeEligible, retryAt };
+}
+
+it("defers a runner's applied publication behind a live SQLite child lock and resumes after SIGKILL without analysis or note rewrite", async () => {
+  const f = await pendingAppliedPublication();
+  const note = statSync(f.note, { bigint: true });
+  const script = `import {withManifestLock} from ${JSON.stringify(path.resolve("src/reanalysis-lock.ts"))}; setInterval(()=>{},1000); await withManifestLock(${JSON.stringify(f.manifest)}, async () => {process.stdout.write('locked'); await new Promise(() => {});});`;
+  const child = spawn(
+    process.execPath,
+    ["--import", "tsx", "--input-type=module", "-e", script],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  try {
+    await Promise.race([
+      once(child.stdout, "data"),
+      once(child, "exit").then(() => {
+        throw new Error("child exited before lock");
+      }),
+    ]);
+    f.makeEligible();
+    const attempt = Date.now();
+    await executeReprocess(f.store, f.config, providers, f.deps, f.publisher);
+    expect(f.queue.list(f.owner.id)[0]).toMatchObject({
+      status: "running",
+      phase: "updating_note",
+      errorCode: "publication_pending",
+    });
+    expect(Date.parse(f.retryAt())).toBeGreaterThanOrEqual(attempt + 5000);
+    expect(f.queue.next()).toBeUndefined();
+    expect(f.analyze).toHaveBeenCalledTimes(1);
+    const exit = once(child, "exit");
+    child.kill("SIGKILL");
+    await exit;
+    f.makeEligible();
+    await executeReprocess(f.store, f.config, providers, f.deps, f.publisher);
+    expect(f.queue.list(f.owner.id)[0]).toMatchObject({
+      status: "complete",
+      errorCode: null,
+    });
+    expect(f.analyze).toHaveBeenCalledTimes(1);
+    const replayed = statSync(f.note, { bigint: true });
+    expect(replayed.ino).toBe(note.ino);
+    expect(replayed.mtimeNs).toBe(note.mtimeNs);
+    expect(replayed.ctimeNs).toBe(note.ctimeNs);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exit = once(child, "exit");
+      child.kill("SIGKILL");
+      await exit;
+    }
+  }
+}, 15000);
+
+it("keeps ambiguous legacy publication blocked with deduplicated events until operator removal", async () => {
+  const f = await pendingAppliedPublication();
+  const note = statSync(f.note, { bigint: true });
+  const token = `${process.pid}:11111111-1111-4111-8111-111111111111`;
+  writeFileSync(f.manifest + ".lock", token, { mode: 0o600 });
+  f.makeEligible();
+  const attempt = Date.now();
+  await executeReprocess(f.store, f.config, providers, f.deps, f.publisher);
+  const blocked = f.queue.list(f.owner.id)[0]!;
+  expect(blocked).toMatchObject({
+    status: "running",
+    phase: "updating_note",
+    errorCode: "recovery_blocked",
+  });
+  expect(blocked.errorMessage).toContain("operator attention");
+  expect(readFileSync(f.manifest + ".lock", "utf8")).toBe(token);
+  expect(Date.parse(f.retryAt())).toBeGreaterThanOrEqual(attempt + 5000);
+  expect(f.queue.active(f.owner.id, f.capture.id)?.id).toBe(f.run.id);
+  const events = blocked.events.length;
+  f.makeEligible();
+  await executeReprocess(f.store, f.config, providers, f.deps, f.publisher);
+  expect(f.queue.list(f.owner.id)[0]!.events).toHaveLength(events);
+  expect(readFileSync(f.manifest + ".lock", "utf8")).toBe(token);
+  expect(f.analyze).toHaveBeenCalledTimes(1);
+  // Simulated operator correction, scoped only to this synthetic fixture.
+  rmSync(f.manifest + ".lock");
+  f.makeEligible();
+  await executeReprocess(f.store, f.config, providers, f.deps, f.publisher);
+  expect(f.queue.list(f.owner.id)[0]).toMatchObject({
+    status: "complete",
+    errorCode: null,
+  });
+  expect(f.analyze).toHaveBeenCalledTimes(1);
+  const replayed = statSync(f.note, { bigint: true });
+  expect(replayed.ino).toBe(note.ino);
+  expect(replayed.mtimeNs).toBe(note.mtimeNs);
 });

@@ -70,7 +70,9 @@ export class ReprocessStore {
         events: [],
       };
       this.store.database
-        .prepare("INSERT INTO reprocess_runs VALUES (?,?,?,?,?,?,?,?)")
+        .prepare(
+          "INSERT INTO reprocess_runs (id,owner_user_id,capture_id,selection_json,payload_json,status,phase,created_at) VALUES (?,?,?,?,?,?,?,?)",
+        )
         .run(
           run.id,
           owner,
@@ -91,9 +93,9 @@ export class ReprocessStore {
   next() {
     return this.store.database
       .prepare(
-        "SELECT id,owner_user_id,selection_json,payload_json FROM reprocess_runs WHERE status='queued' OR (status='running' AND phase='updating_note') ORDER BY created_at,rowid LIMIT 1",
+        "SELECT id,owner_user_id,selection_json,payload_json FROM reprocess_runs WHERE (next_retry_at IS NULL OR next_retry_at <= ?) AND (status='queued' OR (status='running' AND phase='updating_note')) ORDER BY created_at,rowid LIMIT 1",
       )
-      .get() as
+      .get(new Date().toISOString()) as
       | {
           id: string;
           owner_user_id: string;
@@ -102,7 +104,12 @@ export class ReprocessStore {
         }
       | undefined;
   }
-  update(run: ReprocessRun, phase: ReprocessRun["phase"], message: string) {
+  update(
+    run: ReprocessRun,
+    phase: ReprocessRun["phase"],
+    message: string,
+    retry = false,
+  ) {
     const now = new Date().toISOString();
     run.phase = phase;
     run.updatedAt = now;
@@ -122,11 +129,34 @@ export class ReprocessStore {
     if (run.status === "complete" || run.status === "failed")
       run.finishedAt = now;
     this.store.database.transaction(() => {
+      const previous = this.store.database
+        .prepare("SELECT payload_json FROM reprocess_runs WHERE id=?")
+        .get(run.id) as { payload_json: string };
+      const prior = JSON.parse(previous.payload_json) as ReprocessRun;
+      const last = this.store.database
+        .prepare(
+          "SELECT payload_json FROM reprocess_events WHERE run_id=? ORDER BY rowid DESC LIMIT 1",
+        )
+        .get(run.id) as { payload_json: string } | undefined;
       this.store.database
         .prepare(
-          "UPDATE reprocess_runs SET payload_json=?,status=?,phase=? WHERE id=?",
+          "UPDATE reprocess_runs SET payload_json=?,status=?,phase=?,next_retry_at=? WHERE id=?",
         )
-        .run(JSON.stringify({ ...run, events: [] }), run.status, phase, run.id);
+        .run(
+          JSON.stringify({ ...run, events: [] }),
+          run.status,
+          phase,
+          retry ? new Date(Date.now() + 5000).toISOString() : null,
+          run.id,
+        );
+      if (
+        last &&
+        prior.phase === phase &&
+        prior.errorCode === run.errorCode &&
+        prior.errorMessage === run.errorMessage &&
+        JSON.parse(last.payload_json).message === message
+      )
+        return;
       const event: ReprocessEvent = {
         id: randomUUID(),
         createdAt: now,

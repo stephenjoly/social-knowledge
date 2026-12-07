@@ -215,6 +215,9 @@ export class JobStore {
         payload_json TEXT NOT NULL
       );
     `);
+    const reprocessColumns = this.database.pragma("table_info(reprocess_runs)") as { name: string }[];
+    if (!reprocessColumns.some(column => column.name === "next_retry_at"))
+      this.database.exec("ALTER TABLE reprocess_runs ADD COLUMN next_retry_at TEXT");
   }
   close() {
     this.database.close();
