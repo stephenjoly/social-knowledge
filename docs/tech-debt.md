@@ -6,6 +6,21 @@ Each entry should name the affected area, evidence, impact, desired end state, a
 
 ## Current items
 
+### Note-viewer scrollbar geometry acceptance
+
+Local Chromium review on 2026-12-06 reproduced five failures on both staging
+`07d5b14` and the reprocess branch: the Ask modal shell preservation case and
+the four real-media viewport cases in `e2e/note-viewer-modal.spec.ts`. Opening
+the dialog changes the measured available width by 15 px; phone root width is
+375 px for a 390 px viewport. These are separate from the introduced clipboard
+status-selector failures fixed in the reprocess recovery work.
+
+Desired end state: preserve the approved modal composition and exact background
+geometry consistently with the browser's scrollbar behavior. Removal test: all
+five cases pass on desktop and phone without weakening their overflow or scroll
+preservation assertions. Evidence was compared against an independently built
+staging checkout; this item does not assert that the reprocess changes caused it.
+
 ### Diagnose intermittent Ask citation-format rejections
 
 On 2026-10-22, PR64's real-model conversational acceptance hit `invalid_citation`

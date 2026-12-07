@@ -32,6 +32,17 @@ transcript and manual filing. Interrupted analysis requires explicit retry;
 interrupted publication resumes without repeating paid analysis. Clients poll
 owner-scoped run state and refresh capture/gallery data after completion.
 
+Publication retry eligibility is persisted separately from run status, so a
+temporarily blocked repair waits at least five seconds while other eligible
+work continues. Reanalysis holds an OS-managed SQLite lock in a separate file
+per manifest, leaving the main archive database free during processing. A
+process crash releases the lock without depending on PID identity. Legacy
+ambiguous locks are preserved for operator inspection. Recovery revalidates
+capture state and note bytes after gallery I/O, and an already-applied journal
+verifies its output without rewriting a valid note. Provider readiness checks
+are local: both the selected summary connection and the owner's OpenAI visual
+connection must be usable before a run starts analysis.
+
 ```text
 Apple Shortcut / browser / MCP client
                  |

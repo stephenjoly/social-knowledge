@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { videoReviewAccount } from "../scripts/video-review-fixture.js";
+import type { ReprocessRun } from "../src/reprocess-types.js";
 
 test.describe.configure({ mode: "serial" });
 test.beforeEach(async ({ page }) => {
@@ -41,6 +42,12 @@ test("completed video: confirm, background progress, same capture and refreshed 
   await expect(
     page.getByText("Reprocessing video", { exact: false }).first(),
   ).toBeVisible();
+  await expect(
+    page.getByRole("status", {
+      name: "Video reprocessing status",
+      exact: true,
+    }),
+  ).toContainText(/Reprocessing/);
   await expect(
     page.getByRole("heading", {
       name: "Reprocessed saved video — synthetic demo",
@@ -203,5 +210,129 @@ test("missing AI configuration opens account settings guidance", async ({
   ).toBeVisible();
   await page.screenshot({
     path: "artifacts/reprocess-implementation/desktop-missing-ai.png",
+  });
+});
+
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 390, height: 844 },
+]) {
+  test(`missing visual provider explains OpenAI setup at ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await open(page, "Reprocessed saved video — synthetic demo");
+    await page.route("**/api/v1/captures/*/reprocess", async (route) => {
+      if (route.request().method() === "POST")
+        await route.fulfill({
+          status: 428,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "visual_provider_required" }),
+        });
+      else await route.continue();
+    });
+    await page
+      .getByRole("button", { name: "Reprocess video", exact: true })
+      .first()
+      .click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Reprocess video", exact: true })
+      .click();
+    const dialog = page
+      .getByRole("dialog")
+      .filter({
+        has: page.getByRole("button", {
+          name: "Open AI & models",
+          exact: true,
+        }),
+      })
+      .last();
+    await expect(dialog).toContainText("OpenAI");
+    await expect(dialog).toContainText(/frames|visual/i);
+    await expect(
+      dialog.getByRole("button", { name: "Open AI & models", exact: true }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: `artifacts/reprocess-fixes/visual-provider-${viewport.width}.png`,
+    });
+  });
+}
+
+test("legacy recovery needs operator attention without offering another paid run", async ({
+  page,
+}) => {
+  // Chromium accepts this secure test session on loopback HTTP; the API client
+  // needs the same scoped cookie forwarded explicitly for fixture inspection.
+  const session = (await page.context().cookies()).find(
+    (cookie) => cookie.name === "social_knowledge_session",
+  )!;
+  expect(session).toBeTruthy();
+  const headers = { cookie: `${session.name}=${session.value}` };
+  const capturesResponse = await page.request.get("/api/v1/captures?limit=50", {
+    headers,
+  });
+  expect(capturesResponse.ok()).toBe(true);
+  const { captures } = (await capturesResponse.json()) as {
+    captures: Array<{ id: string; title: string }>;
+  };
+  const capture = captures.find(
+    (c) => c.title === "Reprocessed saved video — synthetic demo",
+  )!;
+  expect(capture).toBeTruthy();
+  const runsResponse = await page.request.get(
+    `/api/v1/captures/${capture.id}/reprocess`,
+    { headers },
+  );
+  expect(runsResponse.ok()).toBe(true);
+  const { runs } = (await runsResponse.json()) as { runs: ReprocessRun[] };
+  const message =
+    "Recovery needs operator attention. The previous repair lock could not be verified.";
+  const blocked: ReprocessRun = {
+    ...runs[0]!,
+    status: "running",
+    phase: "updating_note",
+    finishedAt: null,
+    errorCode: "recovery_blocked",
+    errorMessage: message,
+  };
+  let submissions = 0;
+  await page.route(
+    `**/api/v1/captures/${capture.id}/reprocess`,
+    async (route) => {
+      if (route.request().method() === "POST") {
+        submissions += 1;
+        await route.continue();
+      } else await route.fulfill({ json: { runs: [blocked] } });
+    },
+  );
+  await page.route("**/api/v1/reprocess-runs", (route) =>
+    route.fulfill({ json: { runs: [blocked] } }),
+  );
+  await open(page, capture.title);
+  await expect(page.locator("#rp-panel")).toContainText(message);
+  await expect(
+    page.getByRole("button", { name: "Try again", exact: true }),
+  ).toHaveCount(0);
+  const trigger = page.getByRole("button", {
+    name: "Reprocessing video",
+    exact: true,
+  });
+  await trigger.focus();
+  await trigger.press("Enter");
+  await expect(page.locator("#rp-panel")).toBeFocused();
+  expect(submissions).toBe(0);
+  await page.getByRole("button", { name: "Close note", exact: true }).click();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Video reprocessing", exact: true }),
+  ).toContainText("Recovery needs attention");
+  await page.screenshot({
+    path: "artifacts/reprocess-fixes/recovery-blocked.png",
   });
 });

@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import OpenAI from "openai";
 import { buildApp } from "../src/app.js";
 import { JobStore } from "../src/db.js";
@@ -55,10 +56,32 @@ export async function buildReprocessReview() {
       original.analysis.classification,
       "manual",
     );
+    // A readable encrypted synthetic value exercises the real offline provider
+    // prerequisite checks. It is never sent to a provider; transports below
+    // reject model requests and the observer is authored for this fixture.
+    const reviewKey = createHash("sha256")
+      .update("social-knowledge-ai-provider-credentials\0")
+      .update(config.aiCredentialsKey)
+      .digest();
+    const keyId = createHash("sha256")
+      .update(reviewKey)
+      .digest("hex")
+      .slice(0, 12);
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", reviewKey, iv);
+    const encrypted = Buffer.concat([
+      cipher.update("synthetic-no-credentials", "utf8"),
+      cipher.final(),
+    ]);
+    const payload = Buffer.concat([
+      iv,
+      cipher.getAuthTag(),
+      encrypted,
+    ]).toString("base64url");
     store.saveAiProviderConnection(
       user.id,
       "openai",
-      "synthetic-no-credentials",
+      `v1.${keyId}.${payload}`,
       "synthetic",
     );
     store.saveAiTaskSelections(user.id, {

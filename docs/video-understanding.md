@@ -40,6 +40,23 @@ Dry-run reads the owned archived video, processes it with the ingestion analyzer
 
 Apply checks ownership, fingerprints and unchanged capture/note state before replacing analysis and the note. It updates search and automatic classification while preserving manual filing, original source and media. Rollback restores the prior analysis, note and classification and refuses to overwrite intervening edits. Apply and rollback need no model calls. A durable state journal supports retry after interruption; derived library maps are regenerated, and rerunning the same command retries that publication. Do not remove the manifest during interrupted recovery.
 
+Repairs use a separate `.lock.sqlite` file adjacent to each manifest. Its
+operating-system lock releases when the process exits; the file remains for
+reuse. Do not delete the SQLite lock or its sidecars to bypass a live writer.
+Existing PID-based `.lock` files are reclaimed only when their recorded process
+is provably dead and the file is unchanged. A live-looking or ambiguous legacy
+token produces **Recovery needs attention**, including when a restarted
+container reused the PID.
+
+For an ambiguous legacy token, an operator must establish exclusive maintenance
+access: stop the application and any repair CLI using that archive, preserve the
+database, note, manifest and backup, then verify that no old writer remains.
+Only after that verification may the operator remove the specific stale legacy
+`.lock` file. Preserve the journal, `.frames` directory and `.lock.sqlite` file.
+Restarting the application resumes the saved publication without new analysis.
+Normal transient publication failures wait at least five seconds between
+attempts and allow other queued work to proceed.
+
 ## Verification and review
 
 Deterministic synthetic tests cover media sampling, audio uncertainty, visual evidence, provider routing, resource provenance, ownership and recoverable repair. `npm run check` is the integration gate. Real FFmpeg tests require `ffmpeg` and `ffprobe` on PATH. The default browser review in `e2e/video-understanding.spec.ts` uses the synthetic fixture in `scripts/video-review-fixture.ts` and checks presentation. A separate opt-in `VIDEO_REEL_CAPTURE_ID` acceptance reads the actual evaluated reel capture and checks its grounded inventory and queued progress evidence.

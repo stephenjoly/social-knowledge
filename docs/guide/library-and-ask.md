@@ -24,7 +24,7 @@ Choose **Reprocess video** beside the capture title, or from the Frames tab when
 
 You can keep reading or close the capture while it runs. Progress appears in the capture, Activity and the processing indicator. The activity log distinguishes each reprocess run from individual processing steps. On success, **View frames** opens the updated gallery. If analysis fails, the prior capture remains available and **Try again** starts a new run. Publication interrupted after writing begins is recovered from its saved journal without repeating analysis.
 
-If the saved video is missing, reprocessing cannot proceed and does not download it again automatically. If AI is not configured, open **Settings → AI & models** first. Reprocessing is for one completed video at a time; **Retry** on a failed capture job remains a separate action.
+If the saved video is missing, reprocessing cannot proceed and does not download it again automatically. Configure the selected analysis provider and an OpenAI connection for visual review in **Settings → AI & models**, even when another provider writes your summary. Temporary publication failures retry from the saved update while other work continues; a **Recovery needs attention** message means an administrator must inspect a legacy repair lock. Reprocessing is for one completed video at a time; **Retry** on a failed capture job remains a separate action.
 
 ![Capture detail showing a synthetic saved clip with its source, extracted takeaways, recommendations, and transcript controls.](../screenshots/capture-detail-framed.png)
 

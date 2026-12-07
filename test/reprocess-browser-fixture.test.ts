@@ -1,11 +1,16 @@
-import { it, expect } from "vitest";
+import { it, expect, vi, afterEach } from "vitest";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { buildReprocessReview } from "../scripts/reprocess-review.js";
 import { videoReviewAccount } from "../scripts/video-review-fixture.js";
 import { ReprocessStore } from "../src/reprocess-store.js";
 
+afterEach(() => vi.unstubAllGlobals());
+
 it("reprocesses one saved synthetic video through HTTP, worker, real FFmpeg and durable publication", async () => {
+  vi.stubGlobal("fetch", async () => {
+    throw new Error("Synthetic acceptance blocks provider requests");
+  });
   const review = await buildReprocessReview();
   try {
     const login = await review.app.inject({
