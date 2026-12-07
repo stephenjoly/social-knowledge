@@ -8,9 +8,9 @@ import type { MediaProcessor } from "./media-processor.js";
 import type { Transcriber } from "./transcriber.js";
 import type { Analyzer } from "./analyzer.js";
 import type { FrameGalleryStore } from "./frame-gallery-store.js";
-import type { MediaArchive } from "./archive.js";
+import { resolveSavedVideo, videoMimeType, type MediaArchive } from "./archive.js";
 import type { VaultWriter } from "./vault-writer.js";
-import { rm, stat } from "node:fs/promises";
+import { mkdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { EventHub } from "./events.js";
 import type { Notifier } from "./notifier.js";
@@ -19,23 +19,8 @@ import type { Translator } from "./translator.js";
 import type { LibraryPublisher } from "./library-publisher.js";
 import type { AiProviderService } from "./ai-providers.js";
 import { safeVideoProgressMessage } from "./activity.js";
-import type { JobStatus } from "./types.js";
+import type { DownloadResult, JobStatus } from "./types.js";
 import { DownloadNetworkPaused, type DownloadNetworkService } from "./download-network.js";
-
-export function videoMimeType(videoPath: string) {
-  switch (path.extname(videoPath).toLowerCase()) {
-    case ".mp4":
-      return "video/mp4";
-    case ".mkv":
-      return "video/x-matroska";
-    case ".webm":
-      return "video/webm";
-    case ".mov":
-      return "video/quicktime";
-    default:
-      return "application/octet-stream";
-  }
-}
 
 interface WorkerServices {
   store: JobStore;
@@ -104,11 +89,8 @@ export class JobWorker {
         this.preferReprocess = false;
         return;
       }
-      if (this.services.downloadNetwork && !(await this.services.downloadNetwork.canDownload())) {
-        await reprocess();
-        return;
-      }
-      const job = this.services.store.claimNext();
+      const downloadsAllowed = !this.services.downloadNetwork || await this.services.downloadNetwork.canDownload();
+      const job = this.services.store.claimNext(downloadsAllowed);
       if (!job) {
         await reprocess();
         return;
@@ -128,13 +110,37 @@ export class JobWorker {
         jobId: job.id,
         sourceUrl: job.normalizedUrl,
       });
+      let savedVideoPath: string | null = null;
+      let savingVideo = false;
       try {
         log.info("processing job");
-        const download = await this.services.downloader.download(
-          job.id,
-          job.normalizedUrl,
-          job.ownerUserId,
-        );
+        const savedVideo = this.services.store.savedVideo(job.ownerUserId, job.id);
+        savedVideoPath = savedVideo
+          ? await resolveSavedVideo(this.config.mediaDir, job, savedVideo)
+          : null;
+        let download: DownloadResult;
+        if (savedVideo && savedVideoPath) {
+          const workDir = path.join(this.config.workDir, job.id);
+          await rm(workDir, { recursive: true, force: true });
+          await mkdir(workDir, { recursive: true });
+          download = {
+            workDir,
+            videoPath: savedVideoPath,
+            thumbnailPath: null,
+            metadata: savedVideo.metadata,
+          };
+        } else {
+          if (job.status === "processing") {
+            this.services.store.clearSavedVideo(job.ownerUserId, job.id, savedVideo?.fileName);
+            this.services.store.setStatus(job.id, "downloading");
+            this.services.events.publish("job", { id: job.id, status: "downloading" });
+          }
+          download = await this.services.downloader.download(
+            job.id,
+            job.normalizedUrl,
+            job.ownerUserId,
+          );
+        }
         this.services.store.setDisplayTitle(job.id, download.metadata.title);
         const existingCapture = this.services.store.getCaptureBySource(
           job.ownerUserId,
@@ -143,6 +149,13 @@ export class JobWorker {
         );
         if (existingCapture) {
           this.services.store.setDisplayTitle(job.id, existingCapture.title);
+          if (savedVideo && savedVideoPath && existingCapture.jobId !== job.id &&
+              !existingCapture.assets.some((asset) => asset.path === savedVideoPath) &&
+              this.services.store.assetPathReferenceCount(savedVideoPath) === 0) {
+            this.services.store.clearSavedVideo(job.ownerUserId, job.id, savedVideo.fileName);
+            await rm(savedVideoPath, { force: true }).catch(() => undefined);
+            savedVideoPath = null;
+          }
           this.services.store.complete(job.id, existingCapture.notePath);
           await rm(download.workDir, { recursive: true, force: true });
           this.services.events.publish("capture", {
@@ -157,12 +170,25 @@ export class JobWorker {
           );
           return;
         }
-        this.services.store.setStatus(job.id, "processing");
+        if (!savedVideoPath) this.services.store.setStatus(job.id, "processing");
         this.services.events.publish("job", {
           id: job.id,
           status: "processing",
         });
         const media = await this.services.processor.process(download);
+        if (!savedVideoPath) {
+          savingVideo = true;
+          const video = await this.services.archive.saveVideo(job, media);
+          try {
+            this.services.store.saveJobVideo(job.ownerUserId, job.id, video.saved);
+          } catch (error) {
+            await rm(video.videoPath, { force: true }).catch(() => undefined);
+            throw new Error("Could not record saved video", { cause: error });
+          }
+          savedVideoPath = video.videoPath;
+          savingVideo = false;
+          this.services.events.publish("job", { id: job.id, status: "processing" });
+        }
         const progress = (status: JobStatus, message: string) => {
           if (!safeVideoProgressMessage(message)) throw new Error("Invalid video progress event");
           this.services.store.addEvent(job.id, status, message);
@@ -242,7 +268,7 @@ export class JobWorker {
             analysis.videoUnderstanding,
           );
         }
-        const archived = await this.services.archive.store(job.id, media);
+        const archived = await this.services.archive.store(job.id, media, savedVideoPath);
         const resultNotePath = await this.services.vaultWriter.write({
           job,
           media,
@@ -363,7 +389,24 @@ export class JobWorker {
             .catch((notificationError) =>
               log.warn({ err: notificationError }, "notification failed"),
             );
-        log.error({ err: error }, "job failed");
+        if (savedVideoPath)
+          await rm(path.join(this.config.workDir, job.id), { recursive: true, force: true })
+            .catch(() => log.warn("Could not clean saved video work files"));
+        // The logger expands Error.cause; filesystem and SQLite details stay internal.
+        if (savingVideo) {
+          const cause = error instanceof Error ? error.cause : undefined;
+          const code = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
+          const name = cause instanceof Error ? cause.name : undefined;
+          const causeCode = typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code) ? code : undefined;
+          const causeName = typeof name === "string" && /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(name) ? name : undefined;
+          log.error({
+            diagnostic: failure.diagnostic,
+            ...(causeCode ? { causeCode } : {}),
+            ...(causeName ? { causeName } : {}),
+          }, "job failed");
+        } else {
+          log.error({ err: error }, "job failed");
+        }
       }
     } finally {
       this.running = false;

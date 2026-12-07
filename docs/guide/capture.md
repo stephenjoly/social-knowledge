@@ -5,13 +5,18 @@
 1. Accept an authenticated link from an Apple Shortcut or another client.
 2. Normalize, allowlist, and persist the job in SQLite; after extraction, deduplicate alternate share URLs by the platform media ID.
 3. Download bounded media and best-effort metadata with `yt-dlp`.
-4. Extract mono audio and representative frames with FFmpeg.
+4. Validate media, extract mono audio and representative frames with FFmpeg, and save the original video on the media volume.
 5. Transcribe audio with OpenAI.
 6. Detect the transcript language and, when enabled in the user's Settings, translate foreign-language clips into the user's default language while preserving the original transcript.
 7. Analyze the translated transcript when available, plus the caption, selected comments, and frames using strict structured output.
 8. Archive video/audio and atomically write a Markdown source note into the Obsidian vault.
 
 The worker retries transient failures and recovers interrupted jobs after a restart. Metadata and comments are nullable because social extractors cannot guarantee them.
+
+If analysis fails after the video is saved, open the capture in **Activity** to
+play the saved video. Choose **Retry analysis** to use that copy. Inbox and
+Library show the completed capture after analysis and note publication finish.
+A previous failure without a saved copy fetches the original source on retry.
 
 Comment extraction is best-effort. When `FETCH_COMMENTS=true`, the archive keeps up to ten available comments, prioritizing pinned and highly liked responses; a platform returning no comments does not prevent the capture from completing.
 
@@ -45,6 +50,6 @@ Receipt contract:
 - Missing transcription/analysis configuration retains a failed job with `ai_setup_required`. The response remains HTTP 428 for compatibility, now including the persisted receipt. Configure AI in Settings, then retry or resubmit.
 - `invalid_request` means the JSON body is missing a nonempty string `url` (or otherwise fails the request schema); it does not mean the API key expired. The generated Shortcut checks empty input before POST.
 - Invalid/unsafe input and rejected authentication do not create jobs. HTTP 401 means the credential is invalid, revoked, or belongs to a suspended account; account API keys have no automatic expiry.
-- The status route accepts account API keys and the legacy `API_TOKEN`, enforces ownership, disables caching, and returns controlled failure copy without internal diagnostics. Browser job routes continue to require browser sessions.
+- The status route accepts account API keys and the legacy `API_TOKEN`, enforces ownership, disables caching, and returns controlled failure copy. An unfinished capture with stored video reports `job.videoSaved: true`. Playing that video in Activity requires the owner's browser session.
 
 Prefer an internal route reachable over WireGuard. Do not expose this endpoint publicly without scoped authentication, request limits, and reverse-proxy hardening.

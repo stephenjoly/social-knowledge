@@ -4,6 +4,7 @@ import {
   ActivityView,
   failureFor,
   formatStageDuration,
+  rowStatus,
   safeActivityEvent,
   sourceLabel,
   sourceReference,
@@ -20,7 +21,7 @@ const names: ActivityStageName[] = ["added", "found", "media", "text", "saved"];
 function job(
   id: string,
   status: string,
-  options: { active?: ActivityStageName; failedAt?: ActivityStageName; errorCode?: string; url?: string; title?: string | null } = {},
+  options: { active?: ActivityStageName; failedAt?: ActivityStageName; errorCode?: string; url?: string; title?: string | null; videoSaved?: boolean } = {},
 ): ActivityJob {
   const pivot = options.failedAt ?? options.active ?? (status === "complete" ? null : "added");
   return {
@@ -30,6 +31,7 @@ function job(
     displayTitle: options.title === undefined ? `Title ${id}` : options.title,
     attempts: 0,
     errorCode: options.errorCode ?? null,
+    ...(options.videoSaved ? { videoSaved: true } : {}),
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     reachedStages: [],
@@ -154,6 +156,8 @@ describe("Activity page", () => {
           event({ id: "a", message: "Capture accepted" }),
           event({ id: "b", status: "processing", message: "secret=value /private/internal/cookie.txt" }),
           event({ id: "c", status: "not-a-status", message: "Capture accepted" }),
+          event({ id: "d", status: "processing", message: "Using saved video" }),
+          event({ id: "e", status: "processing", message: "Video saved" }),
         ],
       },
     });
@@ -164,11 +168,50 @@ describe("Activity page", () => {
     expect(html).toMatch(/id="activity-troubleshooting"[^>]*hidden=""/);
     expect(html).toContain("Downloaded media");
     expect(html).toContain("Queued · Capture accepted");
-    expect(html).toContain("Processing media");
+    expect(html).toContain("Processing media · Using saved video");
+    expect(html).toContain("Processing media · Video saved");
     expect(html).not.toContain("secret=value");
     expect(html).not.toContain("/private/internal");
     expect(html).not.toContain("not-a-status");
     expect(html).toContain("Copy safe logs");
+  });
+
+  it("keeps the saved video and offers an analysis retry when analysis fails", () => {
+    const failed = job("analysis", "failed", { failedAt: "text", errorCode: "ai_failed", videoSaved: true });
+    const html = render({ jobs: [failed], selectedJobId: failed.id });
+    expect(html).toContain("Video saved · Analysis needs attention");
+    expect(html).toContain("Play the saved video or retry analysis.");
+    expect(html).toMatch(/<video[^>]*aria-label="Saved video"[^>]*src="\/api\/v1\/jobs\/analysis\/video"/);
+    expect(html).toMatch(/<button[^>]*aria-label="Retry analysis for Title analysis"[^>]*>.*?<span>Retry analysis<\/span><\/button>/);
+    expect(html).toContain('<span class="activity-check-label">Analysis needs attention</span>');
+  });
+
+  it("keeps the saved video but offers a capture retry for a non-analysis failure", () => {
+    const failed = job("processing", "failed", { failedAt: "media", errorCode: "processing_failed", videoSaved: true });
+    const html = render({ jobs: [failed], selectedJobId: failed.id });
+    expect(html).toContain("Video saved · Capture needs attention");
+    expect(html).toMatch(/<video[^>]*aria-label="Saved video"[^>]*src="\/api\/v1\/jobs\/processing\/video"/);
+    expect(html).toMatch(/<button[^>]*aria-label="Retry Title processing"[^>]*>.*?<span>Retry<\/span><\/button>/);
+    expect(html).not.toContain("Retry analysis");
+    expect(html).not.toContain("Analysis needs attention");
+  });
+
+  it.each([
+    ["queued", "added", "Video saved. Waiting to retry."],
+    ["processing", "media", "Video saved. Preparing media."],
+    ["analyzing", "text", "Video saved. Extracting knowledge."],
+  ] as const)("shows the saved video when the capture is %s", (status, active, summary) => {
+    const pending = job("pending", status, { active, videoSaved: true });
+    const html = render({ jobs: [pending], selectedJobId: pending.id });
+    expect(html).toContain(summary);
+    expect(html).toMatch(/<video[^>]*aria-label="Saved video"[^>]*src="\/api\/v1\/jobs\/pending\/video"/);
+  });
+
+  it("does not show a video player for a completed capture without saved job video", () => {
+    const complete = job("complete", "complete");
+    const html = render({ jobs: [complete], selectedJobId: complete.id });
+    expect(html).toContain("Saved to your archive. Find it in Inbox.");
+    expect(html).not.toContain("<video");
   });
 
   it("keeps empty, loading, and error states for the captures list", () => {
@@ -180,6 +223,21 @@ describe("Activity page", () => {
 });
 
 describe("Activity helpers", () => {
+  it("keeps exact saved-video processing messages and redacts untrusted variants", () => {
+    for (const message of ["Video saved", "Using saved video"])
+      expect(safeActivityEvent(event({ status: "processing", message }))?.message).toBe(message);
+    for (const message of ["Video saved /private/internal/video.mp4", "Using saved video: token=value"])
+      expect(safeActivityEvent(event({ status: "processing", message }))?.message).toBeNull();
+  });
+
+  it.each([
+    ["ai_failed", "Retry analysis"],
+    ["processing_failed", "Needs attention"],
+  ])("labels a failed row with saved video and error %s", (errorCode, next) => {
+    const failed = job("failed", "failed", { errorCode, videoSaved: true });
+    expect(rowStatus(failed)).toEqual({ text: "Video saved", next, tone: "warn" });
+  });
+
   it("renders only validated milestone display copy and removes duplicate messages", () => {
     expect(safeActivityEvent(event({ status: "analyzing", message: "Video knowledge: 3 grounded items" }))?.message)
       .toBe("Video knowledge: 3 grounded items");

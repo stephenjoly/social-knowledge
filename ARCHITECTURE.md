@@ -55,12 +55,19 @@ Apple Shortcut / browser / MCP client
                     |
                JobWorker
                     |
- URL -> yt-dlp -> FFmpeg -> transcription -> translation -> analysis
+ URL -> yt-dlp -> FFmpeg -> durable video -> transcription -> translation -> analysis
                     |
           media archive + SQLite capture + Obsidian note
 ```
 
 `src/index.ts` is the composition root. It loads validated configuration, creates storage, initializes services, starts Fastify, and controls worker shutdown. Runtime services receive dependencies through constructors or explicit parameters.
+
+After media preparation succeeds, the worker writes the source video to the media
+volume and commits an owner-scoped saved-video record for the job. Activity can
+serve that file through a private Range endpoint while analysis is pending or
+failed. Retries rebuild scratch media from the saved file and its retained source
+metadata. Completed captures reference the same video and publish their notes,
+search records, and remaining assets through the normal archive flow.
 
 ## Major boundaries
 
