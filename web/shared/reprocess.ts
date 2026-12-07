@@ -70,7 +70,10 @@ export function boundedText(value: unknown, max = 240) {
 
 const failureCauses: Record<string, string> = {
   interrupted: "The run was interrupted before the new version was saved.",
-  analysis_provider_required: "No AI analysis provider is set up for this account.",
+  analysis_provider_required:
+    "No working AI analysis provider is set up for this account. Choose one in AI & models, then try again.",
+  visual_provider_required:
+    "Video frames are reviewed with OpenAI, even when another provider writes summaries, and this account has no working OpenAI connection. Connect OpenAI in AI & models, then try again.",
   saved_video_missing: "The saved video is no longer available.",
   stale_capture: "The capture changed after reprocessing was requested.",
   reprocess_failed: "Frame selection or the AI review didn’t finish.",
@@ -104,6 +107,18 @@ export function pendingPublicationMessage(run: ReprocessRun) {
   return (
     boundedText(run.errorMessage) ||
     "Publication is incomplete. It will resume from the saved update."
+  );
+}
+
+/**
+ * Safe operator guidance while recovery can't safely continue. The run stays
+ * active, so it is never offered for a paid retry.
+ */
+export function recoveryBlockedMessage(run: ReprocessRun) {
+  if (!isActiveRun(run) || run.errorCode !== "recovery_blocked") return null;
+  return (
+    boundedText(run.errorMessage) ||
+    "Recovery is blocked and needs operator attention before this update can continue."
   );
 }
 
@@ -293,10 +308,13 @@ export function useReprocessRuns(
   return { runs, refresh };
 }
 
+/** Which AI prerequisite a start was refused for. */
+export type AiRequirement = "analysis" | "visual";
+
 export type StartResult =
   | { kind: "started"; run: ReprocessRun }
   | { kind: "no-video" }
-  | { kind: "no-ai" }
+  | { kind: "no-ai"; requirement: AiRequirement }
   | { kind: "error"; message: string };
 
 /** Runs for one capture, with the start action. */
@@ -327,8 +345,10 @@ export function useCaptureReprocess(
     } catch (error) {
       const { status, body } = error as { status?: number; body?: { error?: unknown } };
       const code = typeof body?.error === "string" ? body.error : "";
-      if (status === 428 || code === "analysis_provider_required") return { kind: "no-ai" };
+      if (code === "visual_provider_required") return { kind: "no-ai", requirement: "visual" };
+      if (code === "analysis_provider_required") return { kind: "no-ai", requirement: "analysis" };
       if (code === "saved_video_missing") return { kind: "no-video" };
+      if (status === 428) return { kind: "no-ai", requirement: "analysis" };
       void refresh();
       return {
         kind: "error",

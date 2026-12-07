@@ -2,7 +2,9 @@ import { expect, it } from "vitest";
 import { reprocessRowStatus } from "../web/pages/activity";
 import {
   failureOutcome,
+  failureCause,
   pendingPublicationMessage,
+  recoveryBlockedMessage,
 } from "../web/shared/reprocess";
 import type { ReprocessRun } from "../src/reprocess-types.js";
 const run: ReprocessRun = {
@@ -52,4 +54,25 @@ it("pending publication exposes safe recovery guidance rather than terminal fail
   };
   expect(pendingPublicationMessage(pending)).toBe("Resuming the saved update.");
   expect(reprocessRowStatus(pending).next).toBe("Resuming the saved update");
+});
+it("ambiguous recovery shows operator guidance without a promise to resume", () => {
+  const blocked = {
+    ...run,
+    status: "running" as const,
+    phase: "updating_note" as const,
+    errorCode: "recovery_blocked",
+    errorMessage: "A legacy repair lock needs operator inspection.",
+  };
+  expect(recoveryBlockedMessage(blocked)).toBe(blocked.errorMessage);
+  expect(pendingPublicationMessage(blocked)).toBeNull();
+  expect(reprocessRowStatus(blocked)).toMatchObject({
+    text: "Recovery needs attention",
+    tone: "warn",
+  });
+});
+it("a queued visual prerequisite failure explains the missing OpenAI connection", () => {
+  const missing = { ...run, errorCode: "visual_provider_required", events: [] };
+  expect(failureCause(missing)).toContain("OpenAI");
+  expect(failureCause(missing)).toContain("AI & models");
+  expect(failureOutcome(missing)).toContain("unchanged");
 });

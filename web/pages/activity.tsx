@@ -36,6 +36,7 @@ import {
   failedBeforePublication,
   isActiveRun,
   pendingPublicationMessage,
+  recoveryBlockedMessage,
   reprocessSteps,
   runStepIndex,
   type ReprocessRun,
@@ -433,6 +434,8 @@ export function reprocessRowStatus(run: ReprocessRun): RowStatus {
         : "Review the saved capture before retrying",
       tone: "warn",
     };
+  if (recoveryBlockedMessage(run))
+    return { text: "Recovery needs attention", next: "Operator attention required", tone: "warn" };
   if (run.status === "queued")
     return { text: "Reprocess queued", next: "No action needed", tone: "live" };
   return {

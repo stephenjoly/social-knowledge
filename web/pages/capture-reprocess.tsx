@@ -23,10 +23,12 @@ import {
   lastReprocessedAt,
   outcomeIsNews,
   pendingPublicationMessage,
+  recoveryBlockedMessage,
   reprocessSteps,
   reprocessedLabel,
   runStepIndex,
   useCaptureReprocess,
+  type AiRequirement,
   type ReprocessRun,
 } from "../shared/reprocess";
 import type { CaptureNote } from "./capture-copy";
@@ -174,6 +176,7 @@ function ActivityLog({
 
 function ReprocessDialog({
   kind,
+  aiRequirement,
   platform,
   sourceUrl,
   starting,
@@ -183,6 +186,7 @@ function ReprocessDialog({
   onOpenSettings,
 }: {
   kind: DialogKind;
+  aiRequirement: AiRequirement;
   platform: string;
   sourceUrl: string;
   starting: boolean;
@@ -207,6 +211,7 @@ function ReprocessDialog({
         className="note-dialog rp-dialog"
         id="rp-dialog"
         data-dialog={kind}
+        data-requirement={kind === "no-ai" ? aiRequirement : undefined}
         role={kind === "confirm" ? "alertdialog" : "dialog"}
         aria-modal="true"
         aria-labelledby="rp-dialog-title"
@@ -288,11 +293,20 @@ function ReprocessDialog({
         ) : (
           <>
             <h2 id="rp-dialog-title">Set up AI to reprocess</h2>
-            <p>
-              Reprocessing reviews the video with an AI provider, and none is
-              set up for this account yet. Add one in AI &amp; models, then
-              reprocess this capture.
-            </p>
+            {aiRequirement === "visual" ? (
+              <p>
+                Reprocessing reviews the video’s frames with OpenAI, even when
+                another provider writes your summaries, and this account has no
+                working OpenAI connection. Connect OpenAI in AI &amp; models,
+                then reprocess this capture.
+              </p>
+            ) : (
+              <p>
+                Reprocessing reviews the video with an AI provider, and no
+                working analysis provider is set up for this account. Choose one
+                in AI &amp; models, then reprocess this capture.
+              </p>
+            )}
             <p>Nothing has been changed.</p>
             <div className="note-dialog-actions">
               <ActionButton data-autofocus onClick={onCancel}>
@@ -335,6 +349,7 @@ export function useCaptureReprocessUi({
   }, []);
   const { runs, status, start } = useCaptureReprocess(captureId, onFinished);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
+  const [aiRequirement, setAiRequirement] = useState<AiRequirement>("analysis");
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
   const [retryError, setRetryError] = useState("");
@@ -358,6 +373,7 @@ export function useCaptureReprocessUi({
 
   const latest = runs[0] ?? null;
   const active = isActiveRun(latest);
+  const blocked = latest ? recoveryBlockedMessage(latest) : null;
 
   const announced = useRef<{ captureId: string | null; key: string | null }>({
     captureId: null,
@@ -365,7 +381,9 @@ export function useCaptureReprocessUi({
   });
   useEffect(() => {
     if (status !== "ready") return;
-    const key = latest ? `${latest.id}:${latest.status}:${latest.phase}` : "";
+    const key = latest
+      ? `${latest.id}:${latest.status}:${latest.phase}${blocked ? ":blocked" : ""}`
+      : "";
     const previous = announced.current;
     announced.current = { captureId, key };
     if (previous.captureId !== captureId || previous.key === key || !latest) return;
@@ -375,11 +393,13 @@ export function useCaptureReprocessUi({
         ? "Video reprocessed. Title, note and frames were updated."
         : latest.status === "failed"
           ? `Reprocessing didn’t finish. ${failureOutcome(latest)}`
-          : sameRun
-            ? `Reprocessing: ${reprocessSteps[runStepIndex(latest)]!.label}.`
-            : `Reprocessing started. ${reprocessSteps[runStepIndex(latest)]!.label}.`,
+          : blocked
+            ? `Recovery needs attention. ${blocked}`
+            : sameRun
+              ? `Reprocessing: ${reprocessSteps[runStepIndex(latest)]!.label}.`
+              : `Reprocessing started. ${reprocessSteps[runStepIndex(latest)]!.label}.`,
     );
-  }, [status, captureId, latest?.id, latest?.status, latest?.phase]);
+  }, [status, captureId, latest?.id, latest?.status, latest?.phase, blocked]);
 
   useEffect(() => {
     if (!focusPanel) return;
@@ -414,7 +434,10 @@ export function useCaptureReprocessUi({
     } else if (result.kind === "error") {
       if (fromDialog) setStartError(result.message);
       else setRetryError(result.message);
-    } else setDialog(result.kind);
+    } else {
+      if (result.kind === "no-ai") setAiRequirement(result.requirement);
+      setDialog(result.kind);
+    }
   }
 
   const openSettings = () => {
@@ -473,11 +496,15 @@ export function useCaptureReprocessUi({
         <div className="rp-top">
           <LoaderCircle className="rp-spin" aria-hidden="true" />
           <div className="rp-text">
-            <b id="rp-panel-title">Reprocessing video · {step.label}</b>
+            <b id="rp-panel-title">
+              Reprocessing video · {blocked ? "Recovery needs attention" : step.label}
+            </b>
             <p>
-              {pending
-                ? `${pending} You can close this note while it finishes.`
-                : `${step.help} Your current note stays readable until the new version is ready, and you can close this note while it runs.`}
+              {blocked
+                ? blocked
+                : pending
+                  ? `${pending} You can close this note while it finishes.`
+                  : `${step.help} Your current note stays readable until the new version is ready, and you can close this note while it runs.`}
             </p>
           </div>
         </div>
@@ -569,7 +596,9 @@ export function useCaptureReprocessUi({
 
   const framesAction = active ? (
     <p className="cf-help">
-      Reprocessing is in progress. New frames appear here when it finishes.
+      {blocked
+        ? "Reprocessing needs attention before it can continue."
+        : "Reprocessing is in progress. New frames appear here when it finishes."}
     </p>
   ) : (
     <ActionButton icon={RefreshCw} data-act="reprocess-frames" onClick={request}>
@@ -584,6 +613,7 @@ export function useCaptureReprocessUi({
     dialog: dialog && (
       <ReprocessDialog
         kind={dialog}
+        aiRequirement={aiRequirement}
         platform={platform}
         sourceUrl={capture.sourceUrl}
         starting={starting}
@@ -595,7 +625,12 @@ export function useCaptureReprocessUi({
     ),
     framesAction,
     announcer: (
-      <div className="sr-only" role="status" aria-live="polite">
+      <div
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-label="Video reprocessing status"
+      >
         {announcement}
       </div>
     ),
