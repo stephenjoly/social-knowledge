@@ -44,7 +44,7 @@ const schema = z.object({
   OPENAI_TRANSCRIPTION_MODEL: z.string().default("gpt-4o-mini-transcribe"),
   OPENAI_ANALYSIS_MODEL: z.string().default("gpt-6-luna"),
   VIDEO_VISION_MODEL: z.string().min(1).default("gpt-6-luna"),
-  VIDEO_AUDIO_MODEL: z.string().min(1).default("gpt-audio"),
+  VIDEO_AUDIO_MODEL: z.string().min(1).default("gpt-audio-1.5"),
   CEREBRAS_ANALYSIS_MODEL: z.string().default("qwen-3.8-27b"),
   COOKIES_FILE: z.string().optional(),
   FACEBOOK_COOKIES_FILE: z.string().optional(),

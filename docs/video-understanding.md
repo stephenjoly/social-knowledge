@@ -10,7 +10,7 @@ New video captures run a three-stage frame selection and understanding pipeline 
 
 `src/video-analyzer-factory.ts` composes the same analysis for ingestion and repair. Vision and audio observation use the owner's OpenAI connection, already required for transcription. The selected analysis provider receives validated text observations. A text-only route rejects direct image input rather than silently dropping it. The final title and representative thumbnail follow analysis; no early transcript-only title is generated.
 
-- `VIDEO_VISION_MODEL` defaults to `gpt-6-luna`; `VIDEO_AUDIO_MODEL` defaults to `gpt-audio`.
+- `VIDEO_VISION_MODEL` defaults to `gpt-6-luna`; `VIDEO_AUDIO_MODEL` defaults to `gpt-audio-1.5`.
 - Observation and summarization can incur provider charges. Automatic similar-print discovery is disabled; creator bio/source-link retrieval is deferred.
 - `MAX_DURATION_SECONDS` defaults to 1,800 and cannot exceed the sampler's 1,800-second ceiling. Video-stream duration defines the grid; container duration is also checked against the configured maximum. A longer audio tail does not require a fabricated final video frame.
 - Extraction has a ten-minute total deadline, ten-second scratch batches, a 1,280-pixel maximum edge, 5 MiB per JPEG and 512 MiB total retained JPEGs. Limit violations fail explicitly and remove partial extraction output.
