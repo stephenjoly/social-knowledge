@@ -1,6 +1,20 @@
 /** Private processing paths never appear in gallery HTTP projections. */
 export type FrameSelectionReason =
-  "distinct" | "anchor" | "sharper" | "similar" | "replaced_by_sharper";
+  | "distinct"
+  | "anchor"
+  | "sharper"
+  | "similar"
+  | "replaced_by_sharper"
+  | "redundant"
+  | "unneeded";
+
+export type FrameGalleryCoverage =
+  | "complete_retained"
+  | "sampled_overview"
+  | "curated"
+  | "curated_overview"
+  | "unknown";
+
 export interface FrameSample {
   sampleId: string;
   timestampSeconds: number;
@@ -25,6 +39,7 @@ export const FRAME_GALLERY_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 export interface PublicGalleryFrame extends FrameSample {
   observed: boolean | null;
   summaryFrame: boolean;
+  supportingNote?: string | null;
   thumbnailUrl: string | null;
 }
 export type FrameGalleryResponse =
@@ -32,12 +47,13 @@ export type FrameGalleryResponse =
   | {
       gallery: {
         id: string;
-        version: 1;
+        version: 1 | 2;
         framesPerSecond: number;
         sampledFrameCount: number;
         retainedFrameCount: number;
+        scannedFrameCount?: number | null;
         observedFrameCount: number | null;
-        coverage: "complete_retained" | "sampled_overview" | "unknown";
+        coverage: FrameGalleryCoverage;
         view: "retained" | "all";
         frames: PublicGalleryFrame[];
         nextOffset: number | null;
