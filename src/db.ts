@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { ASK_STALE_ATTEMPT_MS } from "./ask-limits.js";
 import { randomUUID } from "node:crypto";
+import { savedVideoSchema, type SavedVideo } from "./archive.js";
 import type {
   AnalysisResult,
   AssetKind,
@@ -303,8 +304,51 @@ export class JobStore {
     );
   }
   getOwned(userId: string, id: string) {
-    const job = this.get(id);
-    return job?.ownerUserId === userId ? job : null;
+    return this.mapJob(this.database.prepare(
+      "SELECT * FROM jobs WHERE owner_user_id=? AND id=?",
+    ).get(userId, id) as Row | undefined);
+  }
+  hasSavedVideo(ownerUserId: string, jobId: string) {
+    return Boolean(this.database.prepare(
+      `SELECT 1 FROM saved_job_videos v JOIN jobs j ON j.id=v.job_id
+       WHERE j.owner_user_id=? AND v.job_id=?`,
+    ).get(ownerUserId, jobId));
+  }
+  savedVideo(ownerUserId: string, jobId: string): SavedVideo | null {
+    const row = this.database.prepare(
+      `SELECT v.file_name AS fileName, v.size_bytes AS sizeBytes, v.metadata_json AS metadataJson
+       FROM saved_job_videos v JOIN jobs j ON j.id=v.job_id
+       WHERE j.owner_user_id=? AND v.job_id=?`,
+    ).get(ownerUserId, jobId) as { fileName: string; sizeBytes: number; metadataJson: string } | undefined;
+    if (!row) return null;
+    try {
+      const saved = savedVideoSchema.safeParse({
+        fileName: row.fileName,
+        sizeBytes: row.sizeBytes,
+        metadata: JSON.parse(row.metadataJson),
+      });
+      return saved.success ? saved.data : null;
+    } catch {
+      return null;
+    }
+  }
+  saveJobVideo(ownerUserId: string, jobId: string, video: SavedVideo) {
+    return this.database.transaction(() => {
+      const { fileName, sizeBytes, metadata } = savedVideoSchema.parse(video);
+      const result = this.database.prepare(
+        `INSERT INTO saved_job_videos(job_id,file_name,size_bytes,metadata_json)
+         SELECT id,?,?,? FROM jobs WHERE owner_user_id=? AND id=? AND status='processing'
+         ON CONFLICT(job_id) DO NOTHING`,
+      ).run(fileName, sizeBytes, JSON.stringify(metadata), ownerUserId, jobId);
+      if (result.changes !== 1) throw new Error("Cannot save video for this capture");
+      this.addEvent(jobId, "processing", "Video saved");
+    })();
+  }
+  clearSavedVideo(ownerUserId: string, jobId: string, fileName: string | undefined) {
+    this.database.prepare(
+      `DELETE FROM saved_job_videos WHERE job_id=? AND (? IS NULL OR file_name=?)
+       AND EXISTS (SELECT 1 FROM jobs WHERE id=saved_job_videos.job_id AND owner_user_id=?)`,
+    ).run(jobId, fileName ?? null, fileName ?? null, ownerUserId);
   }
   setJobArchived(ownerUserId: string, id: string, archived: boolean) {
     return this.database.transaction(() => {
@@ -503,16 +547,18 @@ export class JobStore {
       const now = new Date().toISOString();
       const row = this.database
         .prepare(
-          "SELECT id FROM jobs WHERE status='queued' AND next_attempt_at<=? ORDER BY created_at LIMIT 1",
+          `SELECT j.id, EXISTS(SELECT 1 FROM saved_job_videos v WHERE v.job_id=j.id) AS videoSaved
+           FROM jobs j WHERE j.status='queued' AND j.next_attempt_at<=? ORDER BY j.created_at LIMIT 1`,
         )
-        .get(now) as { id: string } | undefined;
+        .get(now) as { id: string; videoSaved: number } | undefined;
       if (!row) return null;
+      const status = row.videoSaved ? "processing" : "downloading";
       this.database
         .prepare(
-          "UPDATE jobs SET status='downloading',attempts=attempts+1,updated_at=? WHERE id=?",
+          "UPDATE jobs SET status=?,attempts=attempts+1,updated_at=? WHERE id=?",
         )
-        .run(now, row.id);
-      this.addEvent(row.id, "downloading", "Download started");
+        .run(status, now, row.id);
+      this.addEvent(row.id, status, row.videoSaved ? "Using saved video" : "Download started");
       return this.get(row.id);
     })();
   }
@@ -3597,6 +3643,12 @@ export class JobStore {
     this.database.exec(`
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,owner_user_id TEXT NOT NULL REFERENCES users(id),source_url TEXT NOT NULL,normalized_url TEXT NOT NULL,source_hash TEXT NOT NULL,user_note TEXT,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,error TEXT,result_note_path TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,next_attempt_at TEXT NOT NULL,UNIQUE(owner_user_id,source_hash));
     CREATE INDEX IF NOT EXISTS idx_jobs_queue ON jobs(status,next_attempt_at,created_at);
+    CREATE TABLE IF NOT EXISTS saved_job_videos(
+      job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+      file_name TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL CHECK(size_bytes>0),
+      metadata_json TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS captures(id TEXT PRIMARY KEY,owner_user_id TEXT NOT NULL REFERENCES users(id),job_id TEXT NOT NULL UNIQUE REFERENCES jobs(id),source_hash TEXT NOT NULL,source_url TEXT NOT NULL,platform TEXT NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,title TEXT NOT NULL,creator TEXT,creator_url TEXT,description TEXT,transcript TEXT NOT NULL,synopsis TEXT NOT NULL,why_useful TEXT,analysis_json TEXT NOT NULL,topics_text TEXT NOT NULL,entities_text TEXT NOT NULL,published_at TEXT,duration_seconds REAL,note_path TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(owner_user_id,source_hash));
     CREATE UNIQUE INDEX IF NOT EXISTS idx_captures_platform_source ON captures(owner_user_id,platform,source_id);
     CREATE INDEX IF NOT EXISTS idx_captures_owner_created ON captures(owner_user_id,created_at DESC,id DESC);

@@ -10,7 +10,7 @@ import rateLimit from "@fastify/rate-limit";
 import httpProxy from "@fastify/http-proxy";
 import fastifyStatic from "@fastify/static";
 import { hash, verify } from "@node-rs/argon2";
-import Fastify, { type FastifyRequest } from "fastify";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { AuthService, SESSION_COOKIE } from "./auth.js";
 import { safeReturnTo } from "./browser-routes.js";
@@ -22,7 +22,9 @@ import {
   type CaptureCursor,
   type JobStore,
 } from "./db.js";
-import { activityEvents, activityJob } from "./activity.js";
+import { activityEvents, activityJob, isAnalysisFailure } from "./activity.js";
+import { resolveSavedVideo, videoMimeType } from "./archive.js";
+import type { JobRecord } from "./types.js";
 import type { EventHub } from "./events.js";
 import { normalizeSubmissionUrl } from "./url.js";
 import { failureCopy, type FailureCode } from "./failures.js";
@@ -231,6 +233,34 @@ export function canReceiveLiveEvent(
   );
 }
 
+function streamMedia(
+  reply: FastifyReply,
+  file: { path: string; mimeType: string; size: number },
+  range: string | undefined,
+  cacheControl: string,
+) {
+  reply
+    .header("Accept-Ranges", "bytes")
+    .header("Content-Type", file.mimeType)
+    .header("X-Content-Type-Options", "nosniff")
+    .header("Cache-Control", cacheControl);
+  if (range) {
+    const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+    const start = Number(match?.[1]);
+    const end = match?.[2] ? Number(match[2]) : file.size - 1;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+        start > end || end >= file.size)
+      return reply.code(416).header("Content-Range", `bytes */${file.size}`).send();
+    reply
+      .code(206)
+      .header("Content-Range", `bytes ${start}-${end}/${file.size}`)
+      .header("Content-Length", end - start + 1);
+    return reply.send(createReadStream(file.path, { start, end }));
+  }
+  reply.header("Content-Length", file.size);
+  return reply.send(createReadStream(file.path));
+}
+
 export function buildApp(
   config: AppConfig,
   store: JobStore,
@@ -240,6 +270,13 @@ export function buildApp(
   askService?: Pick<AskService, "answer">,
   afterConversationRecovery?: () => void,
 ) {
+  const projectActivity = (job: JobRecord, now = Date.now(), history = store.events(job.id)) =>
+    activityJob(
+      job,
+      history,
+      now,
+      job.status !== "complete" && store.hasSavedVideo(job.ownerUserId, job.id),
+    );
   const app = Fastify({
     logger: {
       level: config.logLevel,
@@ -893,7 +930,7 @@ export function buildApp(
             ...(setupError ? { error: setupError } : {}),
             created: result.created,
             retried,
-            job: activityJob(job ?? result.job, store.events(result.job.id)),
+            job: projectActivity(job ?? result.job),
           });
       } catch (error) {
         const code = error instanceof Error ? error.message : "invalid_url";
@@ -955,12 +992,17 @@ export function buildApp(
         return reply.code(400).send({ error: "invalid_request" });
       const job = store.getOwned(ownerUserId, params.data.id);
       if (!job) return reply.code(404).send({ error: "not_found" });
-      const projected = activityJob(job, store.events(job.id));
+      const projected = projectActivity(job);
+      const savedVideoMessage = projected.videoSaved
+        ? isAnalysisFailure(projected.errorCode)
+          ? "Video saved. Analysis needs attention. "
+          : "Video saved. "
+        : "";
       return {
         received: true,
         job: projected,
         ...(projected.errorCode
-          ? { message: failureCopy(projected.errorCode).message }
+          ? { message: savedVideoMessage + failureCopy(projected.errorCode).message }
           : {}),
       };
     },
@@ -1429,7 +1471,7 @@ export function buildApp(
       const day = viewerDayBounds(now, timeZone);
       return {
         jobs: page.jobs.map((job) =>
-          activityJob(job, store.events(job.id), now),
+          projectActivity(job, now),
         ),
         nextCursor: page.nextCursor
           ? encodeActivityCursor({ ...page.nextCursor, filter })
@@ -1475,7 +1517,7 @@ export function buildApp(
       });
       return {
         failures: page.jobs.map((job) =>
-          activityJob(job, store.events(job.id), now),
+          projectActivity(job, now),
         ),
         nextCursor: page.nextCursor
           ? encodeActivityCursor(page.nextCursor)
@@ -1497,10 +1539,25 @@ export function buildApp(
       const jobEvents = job ? store.events(id) : [];
       return job
         ? {
-            job: activityJob(job, jobEvents, now),
+            job: projectActivity(job, now, jobEvents),
             events: activityEvents(job, jobEvents, now),
           }
         : reply.code(404).send({ error: "not_found" });
+    });
+    protectedApi.get("/api/v1/jobs/:id/video", async (request, reply) => {
+      reply.header("Cache-Control", "private, no-store");
+      const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+      if (!params.success) return reply.code(400).send({ error: "invalid_request" });
+      const owner = auth.user(request)!.id;
+      const job = store.getOwned(owner, params.data.id);
+      const saved = job && store.savedVideo(owner, job.id);
+      const file = job && saved && await resolveSavedVideo(config.mediaDir, job, saved);
+      if (!saved || !file) return reply.code(404).send({ error: "not_found" });
+      return streamMedia(reply, {
+        path: file,
+        mimeType: videoMimeType(file),
+        size: saved.sizeBytes,
+      }, request.headers.range, "private, no-store");
     });
     for (const action of ["archive", "restore"] as const) {
       protectedApi.post(`/api/v1/jobs/:id/${action}`, async (request, reply) => {
@@ -1520,7 +1577,7 @@ export function buildApp(
           return reply.code(404).send({ error: "not_found" });
         if (result.outcome === "invalid_target")
           return reply.code(409).send({ error: "not_archivable" });
-        return { job: activityJob(result.job, store.events(result.job.id)) };
+        return { job: projectActivity(result.job) };
       });
     }
     protectedApi.post("/api/v1/jobs/retry-failed", async (request, reply) => {
@@ -1558,7 +1615,7 @@ export function buildApp(
         return reply.code(409).send({ error: "not_retryable" });
       events.publish("job", { id, status: "queued" });
       const retried = store.getOwned(user.id, id)!;
-      return { job: activityJob(retried, store.events(id)) };
+      return { job: projectActivity(retried) };
     });
     protectedApi.get("/api/v1/api-keys", async (request) => {
       const user = auth.user(request)!;
@@ -2424,25 +2481,7 @@ export function buildApp(
         const asset = store.getOwnedAsset(auth.user(request)!.id, id, assetId);
         if (!asset) return reply.code(404).send({ error: "not_found" });
         const file = await stat(asset.path);
-        const range = request.headers.range;
-        reply
-          .header("Accept-Ranges", "bytes")
-          .header("Content-Type", asset.mimeType)
-          .header("Cache-Control", "private, max-age=3600");
-        if (range) {
-          const match = /bytes=(\d+)-(\d*)/.exec(range);
-          if (!match) return reply.code(416).send();
-          const start = Number(match[1]);
-          const end = match[2] ? Number(match[2]) : file.size - 1;
-          if (start > end || end >= file.size) return reply.code(416).send();
-          reply
-            .code(206)
-            .header("Content-Range", `bytes ${start}-${end}/${file.size}`)
-            .header("Content-Length", end - start + 1);
-          return reply.send(createReadStream(asset.path, { start, end }));
-        }
-        reply.header("Content-Length", file.size);
-        return reply.send(createReadStream(asset.path));
+        return streamMedia(reply, { ...asset, size: file.size }, request.headers.range, "private, max-age=3600");
       },
     );
     protectedApi.get("/api/v1/events", async (request, reply) => {

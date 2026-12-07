@@ -1,6 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { hash } from "@node-rs/argon2";
+import { execa } from "execa";
+import { MediaArchive } from "../src/archive.js";
 import type { AppConfig } from "../src/config.js";
 import { JobStore } from "../src/db.js";
 import type { AnalysisResult } from "../src/types.js";
@@ -11,6 +13,39 @@ export const fixtureAccount = {
   password: "a-strong-design-review-password",
   displayName: "Stephen",
 };
+
+export const savedVideoFixtureTitle = "Retained synthetic Reel";
+
+export async function seedSavedVideoFailure(store: JobStore, config: AppConfig, ownerUserId: string) {
+  const url = normalizeSubmissionUrl("https://www.instagram.com/reel/synthetic-retained-video/");
+  const { job } = store.createOrGet({
+    ownerUserId, sourceUrl: url.original, normalizedUrl: url.normalized, sourceHash: url.hash,
+  });
+  const workDir = path.join(config.workDir, job.id);
+  const videoPath = path.join(workDir, "fixture.mp4");
+  await mkdir(workDir, { recursive: true });
+  await execa("ffmpeg", [
+    "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x284:r=12", "-t", "3",
+    "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", videoPath,
+  ]);
+  store.setDisplayTitle(job.id, savedVideoFixtureTitle);
+  store.setStatus(job.id, "processing");
+  const { saved } = await new MediaArchive(config).saveVideo(job, {
+    workDir, videoPath, audioPath: null, thumbnailPath: null, framePaths: [],
+    metadata: {
+      id: "synthetic-retained-video", platform: "instagram", title: savedVideoFixtureTitle,
+      description: null, uploader: null, uploaderUrl: null, webpageUrl: url.original,
+      uploadDate: null, durationSeconds: 3, comments: [],
+    },
+  });
+  store.saveJobVideo(ownerUserId, job.id, saved);
+  store.setStatus(job.id, "analyzing");
+  store.fail(job.id, {
+    code: "ai_failed", title: "Analysis needs attention",
+    message: "Synthetic analysis failure.", diagnostic: "Synthetic visual item limit.",
+  }, 0);
+  return job.id;
+}
 
 type SeedCapture = {
   slug: string;
