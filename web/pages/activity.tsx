@@ -370,7 +370,7 @@ export function rowStatus(job: ActivityJob): RowStatus {
   if (job.status === "failed" && job.videoSaved)
     return {
       text: "Video saved",
-      next: isAnalysisFailure(job.errorCode) ? "Analysis needs attention" : "Needs attention",
+      next: isAnalysisFailure(job.errorCode) ? "Retry analysis" : "Needs attention",
       tone: "warn",
     };
   if (job.status === "failed")
@@ -1142,8 +1142,12 @@ export function ActivityView({
                   const stage = stageFor(selectedJob, name);
                   const state = stage?.state ?? "queued";
                   const Icon = stageIcons[state];
-                  const label =
-                    state === "active"
+                  const analysisFailed =
+                    name === "text" && state === "failed" &&
+                    selectedJob.videoSaved && isAnalysisFailure(selectedJob.errorCode);
+                  const label = analysisFailed
+                    ? "Analysis needs attention"
+                    : state === "active"
                       ? stageChecklistCopy[name].active
                       : stageChecklistCopy[name].done;
                   const duration = troubleshooting ? formatStageDuration(stage) : "";

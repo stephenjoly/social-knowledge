@@ -17,6 +17,8 @@ test("Activity plays a saved video after analysis fails and offers analysis retr
   await expect(openVideo).toContainText("Video saved · Analysis needs attention");
   await openVideo.click();
   const details = page.getByRole("region", { name: "Capture details" });
+  await expect(details.getByRole("list", { name: "Stages" }))
+    .toContainText("Analysis needs attention");
   const video = details.locator("video[aria-label='Saved video']");
   await expect(video).toBeVisible();
   await expect.poll(() => video.evaluate((player: HTMLVideoElement) => player.duration)).toBe(3);
@@ -38,7 +40,7 @@ test("Activity plays a saved video after analysis fails and offers analysis retr
   const response = page.waitForResponse((request) =>
     request.url().endsWith(src!.replace(/\/video$/, "/retry")) && request.request().method() === "POST");
   await retry.click();
-  expect((await response).status()).toBe(200);
-  await expect.poll(async () => (await page.request.get(src!.replace(/\/video$/, ""))).json())
-    .toMatchObject({ job: { status: "queued", videoSaved: true } });
+  const receipt = await response;
+  expect(receipt.status()).toBe(200);
+  expect(await receipt.json()).toMatchObject({ job: { status: "queued", videoSaved: true } });
 });
