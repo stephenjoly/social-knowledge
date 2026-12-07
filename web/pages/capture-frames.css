@@ -4,12 +4,65 @@
   flex-direction: column;
   gap: 14px;
 }
-.cf-head {
+.cf-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cf-info {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.cf-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.cf-info-btn:hover,
+.cf-info-btn:focus-visible,
+.cf-info.is-open .cf-info-btn {
+  background: var(--subtle);
+  color: var(--ink);
+}
+.cf-info-tip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  width: min(340px, calc(100vw - 48px));
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-dialog);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-2px);
+  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease;
+}
+.cf-info:hover .cf-info-tip,
+.cf-info:focus-within .cf-info-tip,
+.cf-info.is-open .cf-info-tip {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
 }
 .cf-counts {
+  margin: 0;
   font-size: var(--type-row-title);
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
@@ -20,6 +73,7 @@
 }
 .cf-help,
 .cf-hint {
+  margin: 0;
   font-size: var(--type-row-help);
   line-height: var(--leading-row-help);
   color: var(--muted);
@@ -294,6 +348,10 @@
 }
 
 @media (max-width: 760px) {
+  .cf-info-tip {
+    left: auto;
+    right: -12px;
+  }
   .cf-grid {
     --cf-min: 96px;
     gap: 10px 8px;
