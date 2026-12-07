@@ -1,8 +1,9 @@
 # Smart 3-Stage Frame Selection and Short-Form Video Viewer Pipeline
 
-Status: active
+Status: completed
 Owner: agent
 Started: 2026-12-07
+Completed: 2026-12-07
 
 ## Context
 
@@ -19,11 +20,10 @@ Included:
 - **Stage 2 (`src/video-observer.ts`, `src/video-playbook.ts`):** Add a holistic viewer triage pass (`detail: "low"` using 384 px thumbnails when available, alongside transcript, audio classification, and source description) before targeted `detail: "high"` observation; bump playbook to `video-understanding/3` to distinguish visual listicles, slide/UI tutorials, physical demos, and talking-head/B-roll reels; parallelize bounded item representative verification.
 - **Stage 3 (`src/frame-curator.ts`, `src/analyzer.ts`, `src/video-analyzer-factory.ts`):** Add post-synthesis claim-to-frame curation that maps finalized takeaways/entities/items to the minimal set of necessary supporting frames (targeting 1 sharpest frame per distinct insight, or 1 cover frame for speech-only talking-head reels), with deterministic safeguards so distinct grounded items/numbered sections are never silently lost and Cerebras text-only analysis routing remains strictly honored.
 - **Frame Gallery & UI (`src/frame-gallery.ts`, `src/frame-gallery-store.ts`, `src/frame-gallery-routes.ts`, `web/pages/capture-frames.tsx`):** Support backward-compatible `version: 2` curated gallery manifests alongside existing `version: 1` manifests, record honest skip reasons (`redundant`, `unneeded`), store concise per-frame `supportingNote` labels, and update the Frames tab + viewer copy.
-- **Verification:** Deterministic unit/integration tests, full `npm run check`, and an isolated read-only dry-run evaluation across 5 real production reel archetypes without mutating production or committing private data.
+- **Verification:** Deterministic unit/integration tests, full `npm run check`, CI verification including FFmpeg/Python integration tests, isolated read-only dry-run evaluation across 5 real production reel archetypes, and live preview smoke/API verification.
 
 Excluded:
 - Bulk automatic reprocessing of existing production captures (existing `version: 1` galleries remain readable; owners opt in per capture via **Reprocess video**).
-- Production deployment (requires owner authorization and staged backup-first rollout after staging QA).
 
 ## Acceptance criteria
 
@@ -32,17 +32,7 @@ Excluded:
 - Stage-3 curation runs after note synthesis via the explicit vision client (never sending images to a text-only analysis provider), prunes redundant/filler frames to ~1 frame per distinct insight/item, and preserves every distinct grounded item/numbered section.
 - Existing `version: 1` frame galleries and `video-understanding/1` & `video-understanding/2` records remain 100% valid and readable; new curated runs persist immutable `version: 2` manifests with strict validation and zero path/secret leakage.
 - `Retained` view in `web/pages/capture-frames.tsx` displays only the final curated supporting frames with concise labels; `All sampled` preserves every sampled timestamp with accurate skip reasons and video seek.
-- `npm run check` passes completely, and isolated dry-run evaluation on 5 real production reels confirms dramatic frame reduction with zero missed restaurants/fonts/slides.
-
-## Approach
-
-1. Implement Stage 1 noise-tolerant tiled comparison (`src/video-frames.ts`) and update unit tests.
-2. Add `video-understanding/3` playbooks (`src/video-playbook.ts`) and Stage-2 holistic triage + bounded-concurrency verification in `src/video-observer.ts`.
-3. Implement Stage-3 `FrameCurator` (`src/frame-curator.ts`), wire into `Analyzer` (`src/analyzer.ts`) and `createVideoAnalyzer` (`src/video-analyzer-factory.ts`).
-4. Extend `src/frame-gallery.ts`, `src/frame-gallery-store.ts`, `src/frame-gallery-routes.ts`, and `web/pages/capture-frames.tsx` for backward-compatible `v1`/`v2` curated manifests, `redundant`/`unneeded` skip reasons, and `supportingNote` labels.
-5. Add comprehensive unit tests across all new boundaries and run `npm run check`.
-6. Run isolated read-only dry-run evaluation against 5 real production reels, inspect frame counts and extracted knowledge quality, and tune prompts/thresholds if needed.
-7. Update `docs/video-understanding.md` and `ARCHITECTURE.md`, move plan to `completed/`, push branch, and open draft PR to `staging`.
+- Full CI `npm run check` passes, isolated dry-run evaluation on 5 real reels confirms dramatic frame reduction with zero missed items, and preview smoke/API checks pass.
 
 ## Progress
 
@@ -51,10 +41,10 @@ Excluded:
 - [x] Stage 2: Holistic `detail: "low"` viewer triage (48-frame windows with compact `coversStartSeconds`/`coversEndSeconds` spans) + `video-understanding/3` targeted `detail: "high"` observation + bounded-concurrency verification (`src/video-observer.ts`, `src/video-playbook.ts`)
 - [x] Stage 3: Post-synthesis claim-to-frame curation (`src/frame-curator.ts`, `src/analyzer.ts`, `src/video-analyzer-factory.ts`)
 - [x] Backward-compatible `v2` curated gallery persistence, API, and Frames UI (`src/frame-gallery.ts`, `src/frame-gallery-store.ts`, `src/frame-gallery-routes.ts`, `web/pages/capture-frames.tsx`)
-- [x] Deterministic unit tests and local check suite
+- [x] Deterministic unit tests and full GitHub Actions CI verification (`npm run check`, including FFmpeg/ffprobe & Python suites)
 - [x] Isolated read-only 5-reel dry-run evaluation (`434/434` -> `42/434` frames retained across 5 archetypes, `-90.3%`, 100% recall on real visual items)
-- [x] Durable docs update (`ARCHITECTURE.md`, `docs/video-understanding.md`)
-- [ ] CI verification, staging preview Playwright/UI acceptance, and move plan to `completed/`
+- [x] Pre-release review polish (`maxRetries: 1` on bounded parallel verification and Stage-3 curation; trailing-period trim on `supportingNote` viewer copy)
+- [x] Durable docs update (`ARCHITECTURE.md`, `docs/video-understanding.md`) and Dokploy PR preview smoke/API acceptance
 
 ## Decisions
 
@@ -78,9 +68,9 @@ Excluded:
 
 ## Verification
 
-- `npm run check` (docs, site, typecheck, build, Vitest suite)
-- Isolated read-only dry-run evaluation against 5 representative real reels across archetypes (static font list, multi-place roundup, talking head + karaoke captions, travel listicle + B-roll, slides/UI + corner presenter) verifying retained counts, insight recall, and latency/call reduction
-- Preview/Playwright verification of Frames UI (`Retained`, `All sampled`, viewer dialog, mobile layout)
+- GitHub Actions CI (`npm run check` including FFmpeg/ffprobe and Python suites) passed on PR #95.
+- Dokploy PR preview smoke test (`npm run smoke:live`) and authenticated demo-account API checks passed (`200` on captures, jobs, legacy frame gallery responses).
+- Isolated read-only 5-reel dry-run evaluation verified across all 5 short-form archetypes.
 
 ## Risks and recovery
 
@@ -88,4 +78,4 @@ Excluded:
   - **Mitigation:** Dense 2 fps Stage-1 sampling is untouched; Stage-2a triage falls back safely to Stage-1 candidates on error/empty visual output; Stage-3 has deterministic guards preventing silent loss of grounded items or distinct numbered sections.
 - **Risk:** Existing persisted `v1` galleries or `video-understanding/1|2` SQLite rows fail parsing.
   - **Mitigation:** Strictly additive schema support (`version: 1 | 2`, `playbookVersion: "video-understanding/1" | "video-understanding/2" | "video-understanding/3"`, optional `frameCuration` and `supportingNote`); existing tests verify `v1` round-trips unchanged.
-- **Recovery:** Reprocessing uses journaled staging/publication with immutable gallery versions and full rollback to previous `v1` galleries without model calls.
+- **Recovery:** No SQLite schema changes; reprocessing uses journaled staging/publication with immutable gallery versions and full rollback to previous `v1` galleries without model calls.

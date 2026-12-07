@@ -72,7 +72,7 @@ function relatedTime(frame: PublicGalleryFrame, framesPerSecond: number) {
 function reasonText(frame: PublicGalleryFrame, framesPerSecond: number) {
   const related = relatedTime(frame, framesPerSecond);
   if (frame.retained && frame.supportingNote) {
-    return `Kept to support: ${frame.supportingNote}.`;
+    return `Kept to support: ${frame.supportingNote.replace(/\.+$/, "")}.`;
   }
   switch (frame.reason) {
     case "distinct":

@@ -553,7 +553,7 @@ export class VideoObserver implements VisualObserver {
           input: [{ role: "user", content: task.content }],
           max_output_tokens: 2000,
           text: { format: zodTextFormat(representativeSchema, "video_representative_verification") },
-        }, { timeout: Math.min(60_000, remaining), maxRetries: 0 });
+        }, { timeout: Math.min(60_000, remaining), maxRetries: 1 });
         if (!response.output_text || response.status === "incomplete") throw new Error("Video representative verification incomplete");
         const verified = representativeSchema.parse(JSON.parse(response.output_text));
         if (!verified.representativeFrame || !verified.supportingFrames.length) throw new Error("Video representative could not be visually verified");

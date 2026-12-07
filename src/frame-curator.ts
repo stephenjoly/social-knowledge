@@ -393,7 +393,7 @@ export class VideoFrameCurator implements FrameCurator {
         input: [{ role: "user", content }],
         max_output_tokens: 3000,
         text: { format: zodTextFormat(curationResponseSchema, "video_frame_curation") },
-      }, { timeout: CURATION_TIMEOUT_MS, maxRetries: 0 });
+      }, { timeout: CURATION_TIMEOUT_MS, maxRetries: 1 });
 
       if (!response.output_text || response.status === "incomplete") {
         throw new Error("Frame curation returned incomplete output");
