@@ -197,7 +197,11 @@ export class DownloadNetworkService {
           }
         })()
       : (() => {
-          const process = execa("yt-dlp", args, { timeout: 15 * 60_000, detached: processPlatformSupportsGroups(), maxBuffer: 16 * 1024 * 1024 });
+          const process = execa("yt-dlp", args, {
+            timeout: 15 * 60_000, detached: processPlatformSupportsGroups(),
+            maxBuffer: 16 * 1024 * 1024, extendEnv: false,
+            env: { PATH: globalThis.process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", LANG: "C.UTF-8" },
+          });
           cancel = () => {
             try {
               if (processPlatformSupportsGroups() && process.pid) globalThis.process.kill(-process.pid, "SIGKILL");

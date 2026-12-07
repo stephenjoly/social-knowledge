@@ -119,14 +119,17 @@ def application_proof(profile):
         check(profile["privateKey"] not in json.dumps(state), "actual admin API redacts saved keys")
         namespace_status = vpn.rpc(vpn.SOCKET, {"operation": "status"})
         work = pathlib.Path("/data/work") / str(uuid.uuid4())
-        work.mkdir()
-        work.chmod(0o777)
+        vpn.run(vpn.unprivileged(["mkdir", "-p", str(work)]))
         args = ["--ignore-config", "--no-playlist", "--no-progress", "--newline",
                 "--restrict-filenames", "--format", "bestvideo*+bestaudio/best/bestvideo",
                 "--write-info-json", "--output", str(work / "source.%(ext)s"),
                 "--", "https://www.facebook.com/reel/vpn-proof"]
-        result = vpn.rpc(vpn.SOCKET, {"operation": "download", "args": args,
-            "generation": namespace_status["generation"]})
+        try:
+            result = vpn.rpc(vpn.SOCKET, {"operation": "download", "args": args,
+                "generation": namespace_status["generation"]})
+        except vpn.VpnError as error:
+            print("Broker diagnostic category: " + str(error.error_type), flush=True)
+            raise
         check(result["returncode"] == 0 and json.loads(result["stdout"])["ip"] == "10.254.237.2",
               "actual supervisor RPC executes downloads only through WireGuard")
         application.terminate()
@@ -168,6 +171,10 @@ try:
                "addresses": ["10.254.237.2/32", "fd73:237::2/128"],
                "dns": ["10.254.237.1"], "endpoint": "127.0.0.1:51889",
                "allowedIps": ["0.0.0.0/0", "::/0"], "persistentKeepalive": 1}
+    if os.environ.get("SK_VPN_TEST_ONLY_APPLICATION") == "1":
+        application_proof(profile)
+        print("Packaged application VPN proof passed.", flush=True)
+        sys.exit(0)
     namespace = vpn.Namespace(profile)
     check(namespace.call("probe")["exitIp"] == "10.254.237.2",
           "DNS and HTTP use the synthetic WireGuard peer")

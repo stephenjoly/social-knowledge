@@ -12,10 +12,17 @@ const address = z.string().max(80).refine(value => {
   return Boolean(family && prefix !== undefined && extra === undefined &&
     /^\d+$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128));
 });
-const dnsAddress = z.string().max(80).refine(value =>
-  Boolean(isIP(value)) && value !== "0.0.0.0" && value !== "::" &&
-  value !== "::1" && !value.startsWith("127.") && !/^ff/i.test(value),
-);
+const dnsAddress = z.string().max(80).refine(value => {
+  const family = isIP(value);
+  if (family === 4) {
+    const first = Number(value.split(".")[0]);
+    return first > 0 && first < 224 && first !== 127;
+  }
+  if (family !== 6) return false;
+  const canonical = new URL("http://[" + value + "]").hostname.slice(1, -1);
+  return canonical !== "::" && canonical !== "::1" &&
+    !canonical.startsWith("ff") && !canonical.startsWith("::ffff:");
+});
 const endpoint = z.string().max(300).refine(value => {
   const match = /^(?:\[([0-9a-fA-F:]+)\]|([A-Za-z0-9.-]+)):(\d{1,5})$/.exec(value);
   if (!match || Number(match[3]) < 1 || Number(match[3]) > 65535) return false;

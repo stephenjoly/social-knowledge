@@ -28,7 +28,9 @@ LIBC = ctypes.CDLL(None, use_errno=True)
 
 
 class VpnError(Exception):
-    pass
+    def __init__(self, code, error_type=None):
+        super().__init__(code)
+        self.error_type = error_type
 
 
 def run(args, data=None):
@@ -58,7 +60,7 @@ def rpc(path, payload, timeout=20):
             raise VpnError("supervisor_unavailable")
         response = json.loads(line)
         if not response.get("ok"):
-            raise VpnError(response.get("error", "supervisor_unavailable"))
+            raise VpnError(response.get("error", "supervisor_unavailable"), response.get("errorType"))
         return response["result"]
 
 
@@ -165,7 +167,8 @@ def validate_profile(profile):
             ipaddress.ip_interface(value)
         for value in dns:
             address = ipaddress.ip_address(value)
-            if address.is_loopback or address.is_unspecified or address.is_multicast:
+            if (address.is_loopback or address.is_unspecified or address.is_multicast
+                    or (address.version == 6 and address.ipv4_mapped is not None)):
                 raise ValueError()
         if not isinstance(allowed_ips, list) or set(allowed_ips) not in (
                 {"0.0.0.0/0"}, {"0.0.0.0/0", "::/0"}):
@@ -195,6 +198,7 @@ class Namespace:
         self.directory = tempfile.TemporaryDirectory(prefix="sk-vpn-ns-")
         self.path = self.directory.name + "/control.sock"
         self.process = None
+        self.lifetime_write = None
         self.interface = "sk" + uuid.uuid4().hex[:10]
         try:
             profile = validate_profile(profile).copy()
@@ -202,13 +206,19 @@ class Namespace:
             candidates = socket.getaddrinfo(host.strip("[]"), int(port), type=socket.SOCK_DGRAM)
             address = candidates[0][4][0]
             profile["endpoint"] = f"[{address}]:{port}" if ":" in address else f"{address}:{port}"
-            self.process = subprocess.Popen(
-                [sys.executable, __file__, "namespace", self.path],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                env={"PATH": os.environ["PATH"], "HOME": "/tmp",
-                     "DATA_DIR": os.environ.get("DATA_DIR", "/data"),
-                     "SK_VPN_PARENT_PID": str(os.getpid()),
-                     "SK_VPN_PROBE_URL": PROBE, "PYTHONDONTWRITEBYTECODE": "1"})
+            lifetime_read, self.lifetime_write = os.pipe()
+            try:
+                self.process = subprocess.Popen(
+                    [sys.executable, __file__, "namespace", self.path],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    pass_fds=(lifetime_read,),
+                    env={"PATH": os.environ["PATH"], "HOME": "/tmp",
+                         "DATA_DIR": os.environ.get("DATA_DIR", "/data"),
+                         "SK_VPN_PARENT_PID": str(os.getpid()),
+                         "SK_VPN_PARENT_FD": str(lifetime_read),
+                         "SK_VPN_PROBE_URL": PROBE, "PYTHONDONTWRITEBYTECODE": "1"})
+            finally:
+                os.close(lifetime_read)
             for unused in range(100):
                 if self.process.poll() is not None:
                     raise VpnError("namespace_unavailable")
@@ -232,8 +242,10 @@ class Namespace:
         return rpc(self.path, {"operation": operation, **values}, timeout=920)
 
     def close(self):
+        if self.lifetime_write is not None:
+            os.close(self.lifetime_write)
+            self.lifetime_write = None
         if self.process is not None and self.process.poll() is None:
-            self.process.terminate()
             try:
                 self.process.wait(timeout=4)
             except subprocess.TimeoutExpired:
@@ -286,10 +298,14 @@ def validate_download_args(args):
         elif flag == "--impersonate":
             valid = re.fullmatch(r"[a-zA-Z0-9_.:-]{1,64}", value)
         elif flag == "--output":
-            root = pathlib.Path(os.environ.get("DATA_DIR", "/data")).resolve()
+            # Validate the grammar lexically. This privileged broker deliberately
+            # has no DAC override and must not inspect Node's mode-0700 data.
+            # Only the unprivileged downloader opens the output path.
+            root = pathlib.Path(os.path.abspath(os.environ.get("DATA_DIR", "/data")))
             path = pathlib.Path(value)
             valid = (path.name == "source.%(ext)s" and path.parent.parent.name == "work"
-                     and path.parent.parent.resolve().is_relative_to(root))
+                     and path.is_absolute() and os.path.abspath(value) == value
+                     and path.parent.parent.is_relative_to(root))
             try:
                 uuid.UUID(path.parent.name)
             except ValueError:
@@ -575,9 +591,15 @@ def serve(path, worker, owner=None):
                 result = worker.dispatch(request)
                 response = {"ok": True, "result": result}
             except VpnError as error:
-                response = {"ok": False, "error": str(error)}
-            except Exception:
-                response = {"ok": False, "error": "supervisor_unavailable"}
+                response = {"ok": False, "error": str(error), "errorType": error.error_type}
+            except PermissionError:
+                response = {"ok": False, "error": "supervisor_permissions_required", "errorType": "PermissionError"}
+            except Exception as error:
+                # Error class only: never exception messages, paths, arguments,
+                # stderr, profile fields, or tracebacks across the broker boundary.
+                category = type(error).__name__
+                response = {"ok": False, "error": "supervisor_unavailable",
+                            "errorType": category if re.fullmatch(r"[A-Za-z_]{1,80}", category) else "InternalError"}
             try:
                 self.wfile.write(json.dumps(response).encode() + b"\n")
             except OSError:
@@ -589,19 +611,32 @@ def serve(path, worker, owner=None):
     server = Server(path, Handler)
     os.chmod(path, 0o600)
     if owner is not None:
-        os.chown(path, owner, NODE_GID)
+        # The supervisor owns this file. Its startup supplementary group permits
+        # changing only the socket group without granting CAP_CHOWN.
+        os.chown(path, -1, NODE_GID)
+        os.chmod(path, 0o660)
     return server
 
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "namespace":
-        LIBC.prctl(1, signal.SIGTERM, 0, 0, 0)
         if os.getppid() != int(os.environ["SK_VPN_PARENT_PID"]):
             raise VpnError("supervisor_unavailable")
         if LIBC.unshare(0x40000000) != 0:  # CLONE_NEWNET; no mount namespace.
             raise VpnError("namespace_unavailable")
         worker = NamespaceWorker()
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        def watch_parent():
+            # PR_SET_PDEATHSIG tracks the *creating thread*, which is a short
+            # RPC handler here. A pipe instead tracks the supervisor process.
+            descriptor = int(os.environ["SK_VPN_PARENT_FD"])
+            try:
+                while os.read(descriptor, 1):
+                    pass
+            finally:
+                os.close(descriptor)
+                os.kill(os.getpid(), signal.SIGTERM)
+        threading.Thread(target=watch_parent, daemon=True).start()
         try:
             serve(sys.argv[2], worker).serve_forever()
         finally:
@@ -609,6 +644,7 @@ def main():
         return
     if os.getuid() != 0:
         raise VpnError("supervisor_permissions_required")
+    os.setgroups([NODE_GID])
     if os.path.exists(SOCKET):
         os.unlink(SOCKET)
     broker = Broker()

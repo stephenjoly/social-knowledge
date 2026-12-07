@@ -21,6 +21,8 @@ describe("WireGuard profile import", () => {
     syntheticVpnFile + "\n[Peer]\nPublicKey=x",
     syntheticVpnFile.replace("0.0.0.0/0, ::/0", "10.0.0.0/8"),
     syntheticVpnFile.replace("10.73.0.1, fd73::1", "127.0.0.11"),
+    syntheticVpnFile.replace("10.73.0.1, fd73::1", "0:0:0:0:0:0:0:1"),
+    syntheticVpnFile.replace("10.73.0.1, fd73::1", "::ffff:7f00:b"),
     syntheticVpnFile.replace("10.73.0.2/32", "10.73.0.999/32"),
     syntheticVpnFile.replace("10.73.0.2/32", "10.73.0.2/33"),
     syntheticVpnFile.replace(syntheticVpnProfile.privateKey, "not-a-key"),
