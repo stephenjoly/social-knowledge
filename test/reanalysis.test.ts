@@ -623,13 +623,14 @@ describe("scoped reversible reanalysis", () => {
     await f.service.dryRun(f.scope);
     const first = f.service.apply(f.scope);
     const second = f.service.apply(f.scope);
-    await expect(second).rejects.toThrow("already in use");
+    await expect(second).rejects.toThrow("reanalysis_lock_busy");
     await first;
     const backup = readFileSync(`${f.scope.manifestPath}.backup.json`);
     // Linux PID_MAX is bounded below this value; there is no process to signal.
     writeFileSync(
       `${f.scope.manifestPath}.lock`,
       "2147483647:00000000-0000-0000-0000-000000000000",
+      { mode: 0o600 },
     );
     await f.service.rollback(f.scope);
     expect(readFileSync(f.note)).toEqual(f.originalNote);
@@ -774,3 +775,68 @@ describe("reanalysis gallery versions", () => {
     expect(existsSync(f.scope.manifestPath)).toBe(false);
   });
 });
+
+it.each([false, true])(
+  "preserves late note edits after gallery publication (replay=%s)",
+  async (replay) => {
+    const f = fixture();
+    withGallery(f);
+    await f.service.dryRun(f.scope);
+    if (replay) await f.service.apply(f.scope);
+    const original = FrameGalleryStore.prototype.publish;
+    const edited = "# Later manual edit\nPreserve this text.\n";
+    const spy = vi
+      .spyOn(FrameGalleryStore.prototype, "publish")
+      .mockImplementationOnce(async function (
+        this: FrameGalleryStore,
+        ...args
+      ) {
+        const result = await original.apply(this, args);
+        writeFileSync(f.note, edited);
+        return result;
+      });
+    try {
+      await expect(f.service.apply(f.scope)).rejects.toThrow(
+        "Note changed during apply",
+      );
+      expect(readFileSync(f.note, "utf8")).toBe(edited);
+      expect(f.analyze).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  },
+);
+
+it.each([false, true])(
+  "preserves late capture edits after gallery publication (replay=%s)",
+  async (replay) => {
+    const f = fixture();
+    withGallery(f);
+    await f.service.dryRun(f.scope);
+    if (replay) await f.service.apply(f.scope);
+    const original = FrameGalleryStore.prototype.publish;
+    const before = readFileSync(f.note);
+    const spy = vi
+      .spyOn(FrameGalleryStore.prototype, "publish")
+      .mockImplementationOnce(async function (
+        this: FrameGalleryStore,
+        ...args
+      ) {
+        const result = await original.apply(this, args);
+        f.store.setDisplayTitle(f.job.id, "Later manual title");
+        return result;
+      });
+    try {
+      await expect(f.service.apply(f.scope)).rejects.toThrow(
+        "Stale reanalysis state",
+      );
+      expect(readFileSync(f.note)).toEqual(before);
+      expect(f.store.getOwned(f.owner.id, f.job.id)?.displayTitle).toBe(
+        "Later manual title",
+      );
+      expect(f.analyze).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  },
+);

@@ -18,6 +18,14 @@ For video captures, open **Frames** to browse the saved samples. **Retained** sh
 
 Sampling does not save every encoded video frame. The tab reports the interval and how many retained frames visual analysis actually reviewed; longer videos may use an overview. Large galleries load in pages. Older captures may have no saved frame history and are not automatically reanalyzed.
 
+### Reprocess a saved video
+
+Choose **Reprocess video** beside the capture title, or from the Frames tab when frame history was not recorded. Confirm to analyze the archived video using your current AI settings. Normal provider usage applies. Reprocessing regenerates the title, generated note and frame gallery; it reuses the transcript and preserves your original media, source link, saved user note and manual filing. Automatic classification may change.
+
+You can keep reading or close the capture while it runs. Progress appears in the capture, Activity and the processing indicator. The activity log distinguishes each reprocess run from individual processing steps. On success, **View frames** opens the updated gallery. If analysis fails, the prior capture remains available and **Try again** starts a new run. Publication interrupted after writing begins is recovered from its saved journal without repeating analysis.
+
+If the saved video is missing, reprocessing cannot proceed and does not download it again automatically. Configure the selected analysis provider and an OpenAI connection for visual review in **Settings → AI & models**, even when another provider writes your summary. Temporary publication failures retry from the saved update while other work continues; a **Recovery needs attention** message means an administrator must inspect a legacy repair lock. Reprocessing is for one completed video at a time; **Retry** on a failed capture job remains a separate action.
+
 ![Capture detail showing a synthetic saved clip with its source, extracted takeaways, recommendations, and transcript controls.](../screenshots/capture-detail-framed.png)
 
 ## Ask your archive, then follow the sources

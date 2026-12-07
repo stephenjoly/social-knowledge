@@ -1,3 +1,5 @@
+import { ReprocessStore } from "./reprocess-store.js";
+import { executeReprocess } from "./reprocess-runner.js";
 import type { FastifyBaseLogger } from "fastify";
 import type { AppConfig } from "./config.js";
 import type { JobStore } from "./db.js";
@@ -53,6 +55,7 @@ interface WorkerServices {
 export class JobWorker {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
+  private preferReprocess = true;
   private stopping = false;
 
   constructor(
@@ -63,6 +66,7 @@ export class JobWorker {
 
   start() {
     this.services.store.recoverInterruptedJobs();
+    new ReprocessStore(this.services.store).recover();
     this.schedule(0);
   }
 
@@ -83,8 +87,27 @@ export class JobWorker {
     if (this.running || this.stopping) return;
     this.running = true;
     try {
+      const reprocess = () =>
+        executeReprocess(
+          this.services.store,
+          this.config,
+          this.services.aiProviders,
+          {
+            processor: this.services.processor,
+            analyzer: this.services.analyzer,
+          },
+          this.services.libraryPublisher,
+        );
+      if (this.preferReprocess && (await reprocess())) {
+        this.preferReprocess = false;
+        return;
+      }
       const job = this.services.store.claimNext();
-      if (!job) return;
+      if (!job) {
+        await reprocess();
+        return;
+      }
+      this.preferReprocess = true;
       this.services.aiProviders.enterUser(
         job.ownerUserId,
         job.analysisProvider,
