@@ -245,7 +245,7 @@ export const openApiDocument = (appUrl: string) =>
         get: {
           summary: "Check an owned Shortcut submission",
           description:
-            "Accepts account bearer keys or the legacy capture token. Returns received=true, a safe job projection, and controlled failure message when failed. Cache-Control: no-store. Limited to 120 requests per minute.",
+            "Accepts account bearer keys or the legacy capture token. Returns received=true, a safe job projection, and controlled failure copy. Unfinished captures with stored media include job.videoSaved=true. Responses are not cached. Limited to 120 requests per minute.",
           parameters: [
             {
               name: "id",

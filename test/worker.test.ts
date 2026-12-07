@@ -5,7 +5,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AiProviderService } from "../src/ai-providers.js";
 import type { Analyzer } from "../src/analyzer.js";
-import type { MediaArchive } from "../src/archive.js";
+import { MediaArchive, videoMimeType } from "../src/archive.js";
 import { FrameGalleryStore } from "../src/frame-gallery-store.js";
 import { JobStore } from "../src/db.js";
 import type { MediaDownloader } from "../src/downloader.js";
@@ -22,7 +22,7 @@ import type {
   ProcessedMedia,
 } from "../src/types.js";
 import type { VaultWriter } from "../src/vault-writer.js";
-import { JobWorker, videoMimeType } from "../src/worker.js";
+import { JobWorker } from "../src/worker.js";
 import { testConfig } from "./helpers.js";
 
 const roots: string[] = [];
@@ -81,13 +81,13 @@ describe("JobWorker", () => {
       sourceHash: "video-only",
     });
     const workDir = path.join(config.workDir, job.id);
+    await mkdir(workDir, { recursive: true });
+    await writeFile(path.join(workDir, "source.mp4"), "source video");
     const archiveDir = path.join(root, "archive");
     await mkdir(archiveDir, { recursive: true });
-    const archivedVideoPath = path.join(archiveDir, "video.mp4");
     const archivedAudioPath = path.join(archiveDir, "audio.mp3");
     const archivedThumbnailPath = path.join(archiveDir, "thumbnail.jpg");
     await Promise.all([
-      writeFile(archivedVideoPath, "video"),
       writeFile(archivedAudioPath, "audio"),
       writeFile(archivedThumbnailPath, "thumbnail"),
     ]);
@@ -112,6 +112,7 @@ describe("JobWorker", () => {
     const media: ProcessedMedia = {
       ...download,
       audioPath: null,
+      thumbnailPath: archivedThumbnailPath,
       framePaths: [path.join(workDir, "frames", "001.jpg")],
       frameGallery: {
         version: 1,
@@ -147,13 +148,7 @@ describe("JobWorker", () => {
         frameGalleryId: "untrusted-model-reference",
       })),
     };
-    const archive = {
-      store: vi.fn(async (_jobId: string, processed: ProcessedMedia) => ({
-        videoPath: archivedVideoPath,
-        audioPath: processed.audioPath ? archivedAudioPath : null,
-        thumbnailPath: archivedThumbnailPath,
-      })),
-    };
+    const archive = new MediaArchive(config);
     const vaultWriter = {
       write: vi.fn(async () => "Social Knowledge/video-only.md"),
     };
@@ -179,7 +174,7 @@ describe("JobWorker", () => {
         transcriber: transcriber as unknown as Transcriber,
         translator: translator as unknown as Translator,
         analyzer: analyzer as unknown as Analyzer,
-        archive: archive as unknown as MediaArchive,
+        archive,
         frameGalleries: new FrameGalleryStore(config.mediaDir),
         vaultWriter: vaultWriter as unknown as VaultWriter,
         events: new EventHub(),
@@ -216,6 +211,7 @@ describe("JobWorker", () => {
       .filter((status) => status !== "queued");
     expect(stages).toEqual([
       "downloading",
+      "processing",
       "processing",
       "analyzing",
       "writing",
@@ -264,9 +260,12 @@ describe("JobWorker", () => {
     };
     const audioMedia: ProcessedMedia = {
       ...audioDownload,
-      audioPath: path.join(audioDownload.workDir, "audio.mp3"),
+      audioPath: archivedAudioPath,
+      thumbnailPath: archivedThumbnailPath,
       framePaths: [path.join(audioDownload.workDir, "frames", "001.jpg")],
     };
+    await mkdir(audioDownload.workDir, { recursive: true });
+    await writeFile(audioDownload.videoPath, "source video with audio");
     downloader.download.mockResolvedValue(audioDownload);
     processor.process.mockResolvedValue(audioMedia);
     transcriber.transcribe.mockResolvedValue("Spoken words.");
@@ -279,7 +278,7 @@ describe("JobWorker", () => {
         transcriber: transcriber as unknown as Transcriber,
         translator: translator as unknown as Translator,
         analyzer: analyzer as unknown as Analyzer,
-        archive: archive as unknown as MediaArchive,
+        archive,
         frameGalleries: new FrameGalleryStore(config.mediaDir),
         vaultWriter: vaultWriter as unknown as VaultWriter,
         events: new EventHub(),
@@ -307,6 +306,7 @@ describe("JobWorker", () => {
         .filter((status) => status !== "queued"),
     ).toEqual([
       "downloading",
+      "processing",
       "processing",
       "transcribing",
       "translating",

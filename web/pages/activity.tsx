@@ -31,7 +31,7 @@ import type {
 import { formatPreciseDuration } from "../shared/format";
 import { ActionButton, Card, Select, cx } from "../components/ui/primitives";
 import "../activity.css";
-import { safeVideoProgressMessage } from "../../src/activity";
+import { isAnalysisFailure, safeVideoProgressMessage } from "../../src/activity";
 import {
   failedBeforePublication,
   isActiveRun,
@@ -173,6 +173,37 @@ export function failureFor(job: ActivityJob) {
   };
 }
 
+function activityFailure(job: ActivityJob) {
+  const failure = failureFor(job);
+  if (!job.videoSaved) return failure;
+  const target = isAnalysisFailure(job.errorCode) ? "Analysis" : "Capture";
+  return {
+    title: `Video saved · ${target} needs attention`,
+    message: job.errorCode === "ai_failed"
+      ? "Play the saved video or retry analysis."
+      : failure.message,
+  };
+}
+
+function SavedVideo({ jobId }: { jobId: string }) {
+  const [unavailable, setUnavailable] = useState(false);
+  const src = `/api/v1/jobs/${encodeURIComponent(jobId)}/video`;
+  return (
+    <div className="activity-saved-video">
+      {unavailable ? (
+        <>
+          <p role="status">The saved video could not play here.</p>
+          <a className="activity-inspector-source" href={src} download>Download saved video</a>
+        </>
+      ) : (
+        <video aria-label="Saved video" controls playsInline preload="metadata" src={src}
+          onError={() => setUnavailable(true)}
+        />
+      )}
+    </div>
+  );
+}
+
 /** "Instagram reel", "Facebook", or the bare host for unsupported sources. */
 export function sourceLabel(url: string) {
   try {
@@ -275,6 +306,8 @@ const safeActivityMessages = new Set([
   "Instagram reel found",
   "Facebook post found",
   "Download started",
+  "Using saved video",
+  "Video saved",
   "Media prepared",
   "Waiting for media download",
   "Transcript ready",
@@ -336,6 +369,12 @@ type RowStatus = { text: string; next: string; tone: "live" | "done" | "warn" };
 /** The routine view: what state the capture is in and whether anything is needed from you. */
 export function rowStatus(job: ActivityJob): RowStatus {
   if (job.archivedAt) return { text: "Archived", next: "Link kept", tone: "done" };
+  if (job.status === "failed" && job.videoSaved)
+    return {
+      text: "Video saved",
+      next: isAnalysisFailure(job.errorCode) ? "Retry analysis" : "Needs attention",
+      tone: "warn",
+    };
   if (job.status === "failed")
     return {
       text: job.errorCode === "unsupported_platform" ? "Bookmark" : "Needs attention",
@@ -355,6 +394,10 @@ function inspectorSummary(job: ActivityJob) {
   if (job.archivedAt)
     return `Archived ${formatActivityTime(job.archivedAt)}. The link and its history are kept; restore it to show it in Needs attention again.`;
   if (job.status === "complete") return "Saved to your archive. Find it in Inbox.";
+  if (job.videoSaved)
+    return job.status === "queued"
+      ? "Video saved. Waiting to retry."
+      : `Video saved. ${activityStatusCopy[job.status] || "Processing"}.`;
   if (job.status === "queued")
     return "Waiting to start. No action needed; it appears in Inbox when saved.";
   return `${activityStatusCopy[job.status] || "Processing"}. No action needed; it appears in Inbox when saved.`;
@@ -610,15 +653,16 @@ function FailureActions({
   onArchive: (job: ActivityJob) => void;
 }) {
   const identity = jobIdentity(job);
+  const retryAnalysis = job.videoSaved && isAnalysisFailure(job.errorCode);
   const retryButton = (variant: "default" | "ghost") => (
     <ActionButton
       icon={RotateCcw}
       variant={variant}
       disabled={retryPending || retrying}
-      aria-label={`Retry ${identity}`}
+      aria-label={retryAnalysis ? `Retry analysis for ${identity}` : `Retry ${identity}`}
       onClick={() => onRetry(job)}
     >
-      {retrying ? "Retrying…" : "Retry"}
+      {retrying ? "Retrying…" : retryAnalysis ? "Retry analysis" : "Retry"}
     </ActionButton>
   );
   if (job.errorCode === "unsupported_platform")
@@ -672,7 +716,7 @@ function attentionNext(job: ActivityJob, connections: PlatformConnection[]) {
   if (job.errorCode === "unsupported_platform")
     return "Link kept as a bookmark. Archive it to clear it from here.";
   if (job.errorCode === "ai_setup_required") return "Set up AI, then retry this saved link.";
-  return failureFor(job).message;
+  return activityFailure(job).message;
 }
 
 export function ActivityView({
@@ -882,7 +926,7 @@ export function ActivityView({
                       >
                         <strong>{jobIdentity(job)}</strong>
                         <span className="activity-attention-reason">
-                          {failureFor(job).title} · {formatActivityTime(job.updatedAt)}
+                          {activityFailure(job).title} · {formatActivityTime(job.updatedAt)}
                         </span>
                         <span>{attentionNext(job, connections)}</span>
                       </button>
@@ -1048,12 +1092,15 @@ export function ActivityView({
                 </p>
                 {selectedJob.status === "failed" && !selectedJob.archivedAt ? (
                   <p className="activity-inspector-failure">
-                    <strong>{failureFor(selectedJob).title}.</strong> {failureFor(selectedJob).message}
+                    <strong>{activityFailure(selectedJob).title}.</strong> {activityFailure(selectedJob).message}
                   </p>
                 ) : (
                   <p className={cx("activity-inspector-summary", rowStatus(selectedJob).tone)}>
                     {inspectorSummary(selectedJob)}
                   </p>
+                )}
+                {selectedJob.videoSaved && (
+                  <SavedVideo key={selectedJob.id} jobId={selectedJob.id} />
                 )}
                 {(selectedJob.status === "failed" || selectedJob.archivedAt) && (
                   <div className="activity-inspector-actions">
@@ -1097,8 +1144,12 @@ export function ActivityView({
                   const stage = stageFor(selectedJob, name);
                   const state = stage?.state ?? "queued";
                   const Icon = stageIcons[state];
-                  const label =
-                    state === "active"
+                  const analysisFailed =
+                    name === "text" && state === "failed" &&
+                    selectedJob.videoSaved && isAnalysisFailure(selectedJob.errorCode);
+                  const label = analysisFailed
+                    ? "Analysis needs attention"
+                    : state === "active"
                       ? stageChecklistCopy[name].active
                       : stageChecklistCopy[name].done;
                   const duration = troubleshooting ? formatStageDuration(stage) : "";

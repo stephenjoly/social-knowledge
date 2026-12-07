@@ -38,6 +38,7 @@ export type ActivityJob = {
   displayTitle: string | null;
   attempts: number;
   errorCode: (typeof failureCodes)[number] | null;
+  videoSaved?: boolean;
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;
@@ -103,6 +104,8 @@ const labels: Record<JobStatus, string> = {
 const safeMessages = new Set([
   "Capture accepted",
   "Download started",
+  "Using saved video",
+  "Video saved",
   "Capture archived",
   "Manual retry requested",
   "Retry scheduled",
@@ -434,6 +437,7 @@ export function activityJob(
   job: JobRecord,
   events: JobEventRecord[],
   now = Date.now(),
+  videoSaved = false,
 ): ActivityJob {
   const status = safeStatus(job.status);
   const stages = projectStages(status, events, job.updatedAt, now);
@@ -447,6 +451,7 @@ export function activityJob(
     displayTitle: safeTitle(job.displayTitle),
     attempts: retryCount,
     errorCode: safeErrorCode(job.errorCode, status),
+    ...(videoSaved ? { videoSaved: true } : {}),
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     archivedAt: job.archivedAt && timestamp(job.archivedAt) !== null
@@ -454,6 +459,10 @@ export function activityJob(
       : null,
     ...stages,
   };
+}
+
+export function isAnalysisFailure(code: string | null) {
+  return code?.startsWith("ai_") === true && code !== "ai_setup_required";
 }
 
 export function activityEvents(
