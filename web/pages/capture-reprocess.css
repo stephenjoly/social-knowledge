@@ -1,0 +1,373 @@
+/* Reprocess video: title-row action, inline status panel and confirmation. */
+article.nvm.capture-note {
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  grid-template-areas: "media bar" "media head" "media rp" "media tabs" "media body";
+}
+article.nvm.capture-note.k-none {
+  grid-template-areas: "bar" "head" "rp" "tabs" "body";
+}
+
+.nv-title-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.nvm .rp-trigger {
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+.nvm .rp-trigger svg {
+  width: 14px;
+  height: 14px;
+}
+.nvm .rp-trigger[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+.nvm .rp-spin {
+  animation: rp-spin 1s linear infinite;
+}
+@keyframes rp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.nvm .rp-slot {
+  grid-area: rp;
+  min-width: 0;
+  padding: 0 32px 14px;
+}
+.nvm .rp-slot:empty {
+  display: none;
+}
+.rp {
+  border: 1px solid var(--process-border);
+  background: var(--process-bg);
+  border-radius: var(--radius-card);
+  padding: 12px 14px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  outline: none;
+}
+.nvm .rp:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.rp.is-ok {
+  border-color: #cfe0d4;
+  background: var(--green-tint);
+}
+.rp.is-warn {
+  border-color: var(--amber-border);
+  background: var(--amber-panel);
+}
+.rp-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.nvm .rp-top > svg {
+  margin-top: 2px;
+  color: var(--green);
+}
+.nvm .rp.is-warn .rp-top > svg {
+  color: var(--amber-icon);
+}
+.rp-text {
+  flex: 1;
+  min-width: 0;
+}
+.rp-text b {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.rp.is-ok .rp-text b {
+  color: var(--green-ink);
+}
+.rp.is-warn .rp-text b {
+  color: var(--amber-ink);
+}
+.rp-text p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted-strong);
+}
+.rp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-left: 26px;
+}
+.rp-actions .ui-btn {
+  height: 30px;
+  font-size: 12.5px;
+}
+.rp-error {
+  font-size: 12.5px;
+  color: var(--danger);
+}
+.nvm .rp-x {
+  margin: -6px -8px 0 0;
+}
+.rp-steps {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0 26px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.rp-steps li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.rp-steps li::before {
+  content: "";
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--process-track);
+}
+.rp-steps li.done::before {
+  background: var(--green);
+}
+.rp-steps li.now::before {
+  background: linear-gradient(90deg, var(--green) 0 40%, var(--process-track) 40%);
+  background-size: 250% 100%;
+  animation: rp-pulse 1.6s ease-in-out infinite alternate;
+}
+.rp-steps li.now {
+  color: var(--ink);
+  font-weight: 500;
+}
+.rp-steps li.done {
+  color: var(--green-ink);
+}
+.rp-steps li.fail::before {
+  background: var(--amber);
+}
+.rp-steps li.fail {
+  color: var(--amber-ink);
+  font-weight: 500;
+}
+@keyframes rp-pulse {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+.rp-log {
+  margin: 10px 0 0 26px;
+}
+.rp-log summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--green-ink);
+  cursor: pointer;
+  list-style: none;
+  border-radius: 4px;
+}
+.rp-log summary::-webkit-details-marker {
+  display: none;
+}
+.nvm .rp-log summary svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 120ms ease;
+}
+.nvm .rp-log[open] summary svg {
+  transform: rotate(90deg);
+}
+.rp-log ol {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  max-height: 168px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.rp-log li {
+  display: flex;
+  gap: 10px;
+}
+.rp-log time {
+  flex: none;
+  color: var(--placeholder);
+  font-variant-numeric: tabular-nums;
+}
+.rp-log li.run {
+  color: var(--ink);
+  font-weight: 600;
+}
+.rp-log li.retry {
+  color: var(--amber-ink);
+}
+.rp-log li.err {
+  color: var(--danger);
+}
+
+.nvm .cf-state .ui-btn {
+  margin-top: 4px;
+}
+
+/* Nested confirmation, following the note-dialog pattern. */
+.nvm .rp-dialog {
+  width: min(460px, 100%);
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  outline: none;
+}
+.rp-dialog .note-dialog-actions {
+  margin-top: 4px;
+}
+.rp-dialog .note-dialog-actions a.ui-btn svg {
+  width: 13px;
+  height: 13px;
+}
+.rp-effects {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+.rp-effects > div {
+  padding: 12px 14px;
+  min-width: 0;
+}
+.rp-effects > div + div {
+  border-left: 1px solid var(--hairline);
+}
+.rp-effects h3 {
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--placeholder);
+}
+.rp-effects ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+.rp-effects li {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.nvm .rp-effects li svg {
+  width: 13px;
+  height: 13px;
+  position: relative;
+  top: 2px;
+  color: var(--muted);
+}
+.nvm .rp-effects .up svg {
+  color: var(--green);
+}
+.rp-dialog .rp-cost {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted-strong);
+}
+.nvm .rp-cost svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+@media (pointer: coarse) {
+  .nvm .rp-trigger {
+    height: 44px;
+  }
+}
+@media (max-width: 760px) {
+  .nvm .rp-trigger span {
+    display: none;
+  }
+  .nvm .rp-trigger {
+    width: 32px;
+    padding: 0;
+  }
+  .nvm .rp-slot {
+    padding: 0 16px 12px;
+  }
+  .rp-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-left: 0;
+  }
+  .rp-actions,
+  .rp-log {
+    margin-left: 0;
+    padding-left: 0;
+  }
+  .rp-actions .ui-btn {
+    flex: 1;
+    height: 40px;
+  }
+  .nvm .note-dialog-scrim.rp-scrim {
+    place-items: end stretch;
+    padding: 0;
+  }
+  .nvm .rp-dialog {
+    width: 100%;
+    max-height: calc(100% - 24px);
+    border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+    padding: 20px 16px max(16px, env(safe-area-inset-bottom));
+  }
+  .rp-effects {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rp-effects > div + div {
+    border-left: 0;
+    border-top: 1px solid var(--hairline);
+  }
+  .rp-dialog .note-dialog-actions .ui-btn {
+    flex: 1;
+    height: 44px;
+  }
+}
+@media (pointer: coarse) and (max-width: 760px) {
+  .nvm .rp-trigger {
+    width: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nvm .rp-spin,
+  .rp-steps li.now::before {
+    animation: none;
+  }
+  .nvm .rp-log summary svg {
+    transition: none;
+  }
+}

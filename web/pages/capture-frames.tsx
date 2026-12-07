@@ -162,11 +162,14 @@ export function FramesPane({
   active,
   canPlay,
   onPlay,
+  notRecordedAction,
 }: {
   captureId: string;
   active: boolean;
   canPlay: boolean;
   onPlay: (seconds: number) => void;
+  /** Offered when no frame history exists, such as starting a reprocess. */
+  notRecordedAction?: ReactNode;
 }) {
   const [view, setView] = useState<FrameView>("retained");
   const [meta, setMeta] = useState<Meta | null>(null);
@@ -363,6 +366,12 @@ export function FramesPane({
             ? "This capture was saved before Social Knowledge kept a record of which video frames were sampled and retained. Earlier decisions can't be reconstructed, and the capture won't be reanalysed automatically."
             : "The saved frame history for this capture couldn't be read. The note, transcript and video are unaffected."}
         </p>
+        {missing === "not_recorded" && notRecordedAction && (
+          <>
+            <p>Reprocess the video to sample new frames with current settings.</p>
+            {notRecordedAction}
+          </>
+        )}
       </div>
     );
 

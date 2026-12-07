@@ -310,6 +310,16 @@ export class AiProviderService {
     return version !== "v1" || Boolean(keyId && this.decryptionKeys.has(keyId));
   }
 
+  /** Local validation only; client construction sends no request. */
+  assertVideoAnalysisReady(userId: string, selection: AskSelection): void {
+    try {
+      if (!this.validAskSelection(userId, selection)) throw new Error();
+      this.client(userId, selection.provider, selection.model);
+    } catch { throw new Error("analysis_provider_required"); }
+    try { this.client(userId, "openai"); }
+    catch { throw new Error("visual_provider_required"); }
+  }
+
   configured(userId: string) {
     return this.settings(userId).readiness.ask;
   }

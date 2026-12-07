@@ -939,7 +939,7 @@ for (const mobile of [false, true]) {
         }
         if (mobile) await item.tap();
         else await item.click();
-        await expect(note.getByRole("status")).toHaveText(format + " copied");
+        await expect(note.locator(".nv-copy-status[role=status]")).toHaveText(format + " copied");
         const text = await page.evaluate(() => navigator.clipboard.readText());
         expect(text).toContain(captures[0]!.sourceUrl);
         if (format === "All data (JSON)")

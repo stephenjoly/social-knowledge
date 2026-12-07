@@ -33,6 +33,11 @@ import {
   highlightParts,
   type ConversationsController,
 } from "../shared/conversations";
+import {
+  reprocessSteps,
+  runStepIndex,
+  type ReprocessRun,
+} from "../shared/reprocess";
 import { Avatar, Keycap, cx } from "../components/ui/primitives";
 import {
   SidebarCollapseButton,
@@ -161,26 +166,47 @@ function NavGroup({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** Capture jobs and reprocess runs in flight; each run is a separate record, so none is counted twice. */
+export function inFlightTotals(counts: ActivityCounts, runs: ReprocessRun[] = []) {
+  const running = runs.filter((run) => run.status === "running").length;
+  const queued = runs.filter((run) => run.status === "queued").length;
+  return { active: counts.active + running, queued: counts.queued + queued };
+}
+
+function reprocessProgress(run: ReprocessRun) {
+  return Math.min(1, (runStepIndex(run) + 0.5) / reprocessSteps.length);
+}
+
 export function ProcessingCard({
   counts,
   jobs,
+  reprocessRuns = [],
   onView,
 }: {
   counts: ActivityCounts;
   jobs: ActivityJob[];
+  reprocessRuns?: ReprocessRun[];
   onView: () => void;
 }) {
-  const inFlight = counts.active + counts.queued;
+  const totals = inFlightTotals(counts, reprocessRuns);
+  const inFlight = totals.active + totals.queued;
   if (inFlight === 0) return null;
   const job = currentProcessingJob(jobs);
-  const progress = jobProgress(job);
+  const run = job
+    ? null
+    : ([...reprocessRuns]
+        .filter((item) => item.status === "running")
+        .sort((a, b) => runStepIndex(b) - runStepIndex(a))[0] ?? null);
+  const progress = run ? reprocessProgress(run) : jobProgress(job);
   const title =
-    counts.active > 0
-      ? `Processing ${counts.active} ${counts.active === 1 ? "post" : "posts"}`
-      : `${counts.queued} ${counts.queued === 1 ? "post" : "posts"} queued`;
+    totals.active > 0
+      ? `Processing ${totals.active} ${totals.active === 1 ? "post" : "posts"}`
+      : `${totals.queued} ${totals.queued === 1 ? "post" : "posts"} queued`;
   const caption = job
     ? `${stageVerbs[job.status]} ${jobSubject(job)}`
-    : "Waiting for the next worker";
+    : run
+      ? `Reprocessing ${run.captureTitle || "a saved video"}`
+      : "Waiting for the next worker";
   return (
     <section className="app-processing" aria-label="Processing">
       <div className="app-processing-head">
@@ -303,6 +329,7 @@ export type SidebarProps = {
   connectionsNeedAttention: boolean;
   activityCounts: ActivityCounts;
   activityJobs: ActivityJob[];
+  reprocessRuns?: ReprocessRun[];
   userName: string;
   username: string | null;
   avatarColor: string | undefined;
@@ -678,13 +705,16 @@ export function Sidebar(props: SidebarProps) {
     tab,
     activityCounts,
     activityJobs,
+    reprocessRuns,
     mobileOpen,
     onCloseMobile,
     onOpenMobile,
     onNavigate,
     chats,
   } = props;
-  const live = activityCounts.active + activityCounts.queued > 0;
+  const totals = inFlightTotals(activityCounts, reprocessRuns);
+  const inFlight = totals.active + totals.queued;
+  const live = inFlight > 0;
   const activeTab = tab === "capture" ? "inbox" : tab;
   const collapsed = sidebar.collapsed;
   const onAsk = activeTab === "ask";
@@ -762,7 +792,7 @@ export function Sidebar(props: SidebarProps) {
                 key={item.tab}
               >
                 {item.tab === "activity" && live && (
-                  <span className="app-nav-dot" title={`${activityCounts.active + activityCounts.queued} in flight`} aria-hidden="true" />
+                  <span className="app-nav-dot" title={`${inFlight} in flight`} aria-hidden="true" />
                 )}
                 <ShortcutHint keys={item.shortcut} />
               </NavRow>
@@ -792,7 +822,12 @@ export function Sidebar(props: SidebarProps) {
         />
       )}
       {collapsed && <div className="app-sidebar-spacer" />}
-      <ProcessingCard counts={activityCounts} jobs={activityJobs} onView={() => onNavigate("activity")} />
+      <ProcessingCard
+        counts={activityCounts}
+        jobs={activityJobs}
+        reprocessRuns={reprocessRuns}
+        onView={() => onNavigate("activity")}
+      />
       <AccountRow
         name={props.userName}
         username={props.username}
