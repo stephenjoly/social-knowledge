@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import { z } from "zod";
 import type { AppConfig } from "./config.js";
+import type { FrameCurator } from "./frame-curator.js";
 import type { AnalysisResult, ProcessedMedia, VideoProgressCallback } from "./types.js";
 import { videoUnderstandingSchema, type VisualObserver, type VideoUnderstanding } from "./video-observer.js";
 import { VIDEO_SUMMARY_PLAYBOOK } from "./video-playbook.js";
@@ -103,7 +104,7 @@ export class Analyzer {
   constructor(
     private readonly client: OpenAI,
     private readonly config: AppConfig,
-    private readonly options: { observer?: VisualObserver } = {},
+    private readonly options: { observer?: VisualObserver; frameCurator?: FrameCurator } = {},
   ) {}
 
   async analyze(media: ProcessedMedia, transcript: string, userNote: string | null, onProgress?: VideoProgressCallback): Promise<AnalysisResult> {
@@ -144,7 +145,12 @@ export class Analyzer {
       ].join(" "),
       input: [{
         role: "user",
-        content: [{ type: "input_text", text: context + (videoUnderstanding ? `\n\nValidated video observations:\n${JSON.stringify(videoUnderstanding)}` : "") }],
+        content: [{
+          type: "input_text",
+          text: context + (videoUnderstanding
+            ? `\n\nValidated video observations:\n${JSON.stringify({ ...videoUnderstanding, frameCuration: undefined })}`
+            : ""),
+        }],
       }],
       text: {
         format: {
@@ -160,19 +166,20 @@ export class Analyzer {
     if (response.status === "incomplete") throw new Error("Analysis model returned incomplete output");
     const result = analysisSchema.parse(JSON.parse(response.output_text));
     if (videoUnderstanding) {
+      const observed = videoUnderstanding;
       // External discovery is out of scope; do not invent resource URLs.
       result.recommendations = result.recommendations.filter(text => !/https?:\/\//i.test(text));
-      const timestamps = new Set(videoUnderstanding.coverage.sampledTimestamps);
+      const timestamps = new Set(observed.coverage.sampledTimestamps);
       if (result.evidence.some(evidence => evidence.source === "frame" && (evidence.timestampSeconds === null || !timestamps.has(evidence.timestampSeconds))))
         throw new Error("Summary returned unsupported visual evidence timestamp");
       // Sanitize model copy once, then preserve every grounded item even when
       // names repeat or overlap. Never filter newly appended inventory entries.
       const originalTakeaways = result.takeaways.filter(text =>
-        !videoUnderstanding.items.some(item => text.toLowerCase().includes(item.name.toLowerCase())));
+        !observed.items.some(item => text.toLowerCase().includes(item.name.toLowerCase())));
       // Numbered demonstrations can contain several distinct physical parts.
       // Keep their functions together without pretending the parts are identical.
       const sections = new Map<string, { marker: string | null; statements: string[] }>();
-      for (const item of videoUnderstanding.items) {
+      for (const item of observed.items) {
         const markers = [...new Set(item.visibleText.flatMap(text => {
           const match = /^(?:section\s+)?([1-9]\d{0,2})\s*\/\s*([1-9]\d{0,2})$/i.exec(text.trim());
           return match && Number(match[1]) <= Number(match[2]) ? [`${Number(match[1])}/${Number(match[2])}`] : [];
@@ -187,10 +194,19 @@ export class Analyzer {
         (section.marker ? section.marker + " — " : "") + section.statements.join(" "));
       const takeaways = [...groundedTakeaways, ...originalTakeaways];
       result.takeaways = takeaways.length <= 8 ? takeaways : [...takeaways.slice(0, 7), takeaways.slice(7).join(" ")];
-      for (const item of videoUnderstanding.items) {
+      for (const item of observed.items) {
         result.evidence.push({ claim: item.name + ": " + item.function, source: "frame", timestampSeconds: item.representativeFrame.timestampSeconds, quote: null });
       }
-      result.claimsNeedingVerification.push(...videoUnderstanding.coverage.warnings);
+      result.claimsNeedingVerification.push(...observed.coverage.warnings);
+      if (this.options.frameCurator) {
+        videoUnderstanding = videoUnderstandingSchema.parse(
+          await this.options.frameCurator.curate({
+            media,
+            analysis: result,
+            understanding: observed,
+          }),
+        );
+      }
       onProgress?.({ kind: "summary" });
     }
     return { ...result, ...(videoUnderstanding ? { videoUnderstanding } : {}) };

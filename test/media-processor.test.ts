@@ -154,7 +154,8 @@ describe("media processor", () => {
       if (output.endsWith(".ppm")) {
         const target = output.replace("%06d", "000003");
         const data = await readFile(target);
-        data[data.length - 1] = 120;
+        // Flip a 4-pixel high-contrast patch inside the final tile (still <0.4% of 32x32).
+        for (let p = 0; p < 4; p++) data[data.length - 1 - p * 3] = 160;
         await writeFile(target, data);
       }
       return result;

@@ -24,7 +24,10 @@ describe("VideoObserver", () => {
       const file = path.join(directory, "frame.jpg"); await writeFile(file, "synthetic-image");
       const create = vi.fn().mockResolvedValueOnce({ output_text: JSON.stringify({ ...answer(), limitations: ["The remainder of this action is outside this batch."] }) }).mockResolvedValueOnce({ output_text: JSON.stringify(answer("frame-24", 24)) }).mockResolvedValueOnce({ output_text: JSON.stringify({ supportingFrames: [{ frameId: "frame-0", timestampSeconds: 0 }, { frameId: "frame-24", timestampSeconds: 24 }], representativeFrame: { frameId: "frame-0", timestampSeconds: 0 }, resourceIntent: "none", resourceEvidence: "" }) });
       const client = vi.fn(() => ({ responses: { create } }) as unknown as OpenAI);
-      const observer = new VideoObserver(client, "vision", { audioObserver: { observe: async () => audio } });
+      const observer = new VideoObserver(client, "vision", {
+        audioObserver: { observe: async () => audio },
+        triageMinCandidates: Number.POSITIVE_INFINITY,
+      });
       expect(client).not.toHaveBeenCalled();
       const input = media(file, 25);
       input.sampling = { framesPerSecond: 2, sampledFrameCount: 50, retainedFrameCount: 25 };
@@ -139,7 +142,10 @@ for (const withItems of [false, true]) it(`aggregates valid multi-batch fields w
       create.mockResolvedValueOnce({ output_text: JSON.stringify(value) });
     }
     if (withItems) create.mockResolvedValueOnce({ output_text: JSON.stringify({ supportingFrames: [{ frameId: "frame-0", timestampSeconds: 0 }], representativeFrame: { frameId: "frame-0", timestampSeconds: 0 }, resourceIntent: "none", resourceEvidence: "" }) });
-    const observer = new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision", { audioObserver: { observe: async () => ({ ...audio, kind: "speech" }) } });
+    const observer = new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision", {
+      audioObserver: { observe: async () => ({ ...audio, kind: "speech" }) },
+      triageMinCandidates: Number.POSITIVE_INFINITY,
+    });
     const result = await observer.observe(media(file, 49), "Useful narration");
     expect(result.transcriptRelevance.explanation).toHaveLength(1802);
     expect(result.coverage.sampledTimestamps.at(-1)).toBe(48);
@@ -210,7 +216,9 @@ for (const outcome of ["same", "distinct", "no-marker-match", "invalid", "differ
     const merges = outcome === "same" || outcome === "different-representatives";
     if (reconciles) create.mockResolvedValueOnce({ output_text: JSON.stringify(outcome === "invalid" ? { sameItem: "yes" } : { sameItem: merges }) });
     const progress = vi.fn();
-    const result = await new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision").observe(input, "", progress);
+    const result = await new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision", {
+      triageMinCandidates: Number.POSITIVE_INFINITY,
+    }).observe(input, "", progress);
     expect(create).toHaveBeenCalledTimes(reconciles ? 5 : 4);
     expect(result.items).toHaveLength(merges ? 1 : 2);
     expect(progress.mock.calls.at(-1)?.[0]).toEqual({ kind: "items", count: result.items.length });
@@ -244,4 +252,232 @@ it("caps visual reconciliation at ten calls and keeps unresolved items with a li
     expect(result.items).toHaveLength(6);
     expect(result.limitations.join(" ")).toContain("call or time budget");
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+describe("holistic Stage-2a triage", () => {
+  it("scans thumbnails at low detail and runs high-detail observation only on shortlisted keyframes", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "video-triage-"));
+    try {
+      const fullPath = path.join(directory, "full.jpg");
+      const thumbDir = path.join(directory, "thumbs");
+      const { mkdir } = await import("node:fs/promises");
+      await mkdir(thumbDir);
+      await writeFile(fullPath, "full-resolution-bytes");
+      const input = media(fullPath, 12);
+      input.sampling = { framesPerSecond: 2, sampledFrameCount: 20, retainedFrameCount: 12 };
+      input.frameGallery = {
+        version: 1,
+        framesPerSecond: 2,
+        sampledFrameCount: 12,
+        retainedFrameCount: 12,
+        directory: thumbDir,
+        frames: input.frames!.map((frame, index) => ({
+          sampleId: `sample-${String(index).padStart(6, "0")}`,
+          timestampSeconds: frame.timestampSeconds,
+          retained: true,
+          reason: index === 0 ? "anchor" : "distinct",
+          relatedSampleId: null,
+          thumbnailAvailable: true,
+        })),
+      };
+      for (const sample of input.frameGallery.frames) {
+        await writeFile(path.join(thumbDir, `${sample.sampleId}.jpg`), "thumb-bytes");
+      }
+
+      const create = vi.fn()
+        // Stage 2a triage picks only 2 keyframes out of 12 with coverage spans
+        .mockResolvedValueOnce({
+          output_text: JSON.stringify({
+            reelType: "visual_list",
+            selectedFrames: [
+              { frameId: "frame-2", timestampSeconds: 2, why: "Abrasamar restaurant overlay", coversStartSeconds: 2, coversEndSeconds: 4 },
+              { frameId: "frame-7", timestampSeconds: 7, why: "Comal Oculto restaurant overlay", coversStartSeconds: 7, coversEndSeconds: 8 },
+            ],
+          }),
+        })
+        // Stage 2b high-detail observation receives ONLY the 2 shortlisted frames
+        .mockResolvedValueOnce({
+          output_text: JSON.stringify({
+            items: [
+              {
+                id: "r1",
+                name: "Abrasamar",
+                function: "Seafood restaurant in Mexico City",
+                actions: [],
+                visibleText: ["Abrasamar"],
+                supportingFrames: [{ frameId: "frame-2", timestampSeconds: 2 }],
+                representativeFrame: { frameId: "frame-2", timestampSeconds: 2 },
+                resourceIntent: "none",
+                resourceEvidence: "",
+                uncertainties: [],
+              },
+              {
+                id: "r2",
+                name: "Comal Oculto",
+                function: "Traditional Mexican kitchen in Mexico City",
+                actions: [],
+                visibleText: ["Comal Oculto"],
+                supportingFrames: [{ frameId: "frame-7", timestampSeconds: 7 }],
+                representativeFrame: { frameId: "frame-7", timestampSeconds: 7 },
+                resourceIntent: "none",
+                resourceEvidence: "",
+                uncertainties: [],
+              },
+            ],
+            transcriptRelevance: { kind: "relevant", explanation: "Voiceover discusses Mexico City dining" },
+            limitations: [],
+          }),
+        })
+        // Representative verifications for r1 and r2
+        .mockResolvedValueOnce({
+          output_text: JSON.stringify({
+            supportingFrames: [{ frameId: "frame-2", timestampSeconds: 2 }],
+            representativeFrame: { frameId: "frame-2", timestampSeconds: 2 },
+            resourceIntent: "none",
+            resourceEvidence: "",
+          }),
+        })
+        .mockResolvedValueOnce({
+          output_text: JSON.stringify({
+            supportingFrames: [{ frameId: "frame-7", timestampSeconds: 7 }],
+            representativeFrame: { frameId: "frame-7", timestampSeconds: 7 },
+            resourceIntent: "none",
+            resourceEvidence: "",
+          }),
+        });
+
+      const observer = new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision", {
+        audioObserver: { observe: async () => ({ ...audio, kind: "speech" }) },
+      });
+      const result = await observer.observe(input, "Favorite places to eat in Mexico City");
+
+      expect(result.coverage).toMatchObject({
+        mode: "curated",
+        retainedFrameCount: 12,
+        scannedFrameCount: 12,
+        observedFrameCount: 2,
+        sampledTimestamps: [2, 7],
+        warnings: [],
+      });
+      expect(result.frameCuration?.reelType).toBe("visual_list");
+      expect(result.frameCuration?.selectedFrames.map(f => f.timestampSeconds)).toEqual([2, 7]);
+      // Chained redundant pointer frame-4 -> frame-3 -> frame-2 resolves to timestamp 2.
+      expect(result.frameCuration?.droppedFrames).toContainEqual({
+        timestampSeconds: 4,
+        stage: "triage",
+        reason: "redundant",
+        coveredByTimestampSeconds: 2,
+      });
+
+      // Triage call used detail: "low" on 12 thumbnails; observation call used detail: "high" on 2 full frames.
+      const triageImages = create.mock.calls[0]![0].input[0].content.filter((p: { type: string }) => p.type === "input_image");
+      expect(triageImages).toHaveLength(12);
+      expect(triageImages.every((p: { detail: string; image_url: string }) => p.detail === "low" && p.image_url.includes(Buffer.from("thumb-bytes").toString("base64")))).toBe(true);
+
+      const obsImages = create.mock.calls[1]![0].input[0].content.filter((p: { type: string }) => p.type === "input_image");
+      expect(obsImages).toHaveLength(2);
+      expect(obsImages.every((p: { detail: string; image_url: string }) => p.detail === "high" && p.image_url.includes(Buffer.from("full-resolution-bytes").toString("base64")))).toBe(true);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+
+  it("keeps one cover frame for a talking-head video when triage selects zero visual items even if audio is unknown", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "video-triage-speech-"));
+    try {
+      const file = path.join(directory, "frame.jpg");
+      await writeFile(file, "talking-head-bytes");
+      const create = vi.fn()
+        .mockResolvedValueOnce({
+          output_text: JSON.stringify({
+            reelType: "talking_head",
+            selectedFrames: [],
+          }),
+        })
+        .mockResolvedValueOnce({
+          output_text: JSON.stringify({
+            items: [],
+            transcriptRelevance: { kind: "relevant", explanation: "Speaker shares three closing questions" },
+            limitations: [],
+          }),
+        });
+      const observer = new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision", {
+        audioObserver: { observe: async () => ({ kind: "unknown", description: "Audio unavailable", basis: "unavailable", sampledRanges: [] }) },
+      });
+      const result = await observer.observe(media(file, 10), "Here are three closing questions to ask in an interview.");
+      expect(result.items).toEqual([]);
+      expect(result.coverage.observedFrameCount).toBe(1);
+      expect(result.coverage.sampledTimestamps).toEqual([1]);
+      expect(result.frameCuration?.reelType).toBe("talking_head");
+      expect(result.frameCuration?.droppedFrames).toHaveLength(9);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+
+  it("falls back safely to direct observation if triage returns forged references or fails", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "video-triage-fallback-"));
+    try {
+      const file = path.join(directory, "frame.jpg");
+      await writeFile(file, "frame-bytes");
+      const create = vi.fn()
+        // Forged triage frame reference triggers clean fallback
+        .mockResolvedValueOnce({
+          output_text: JSON.stringify({
+            reelType: "visual_list",
+            selectedFrames: [{ frameId: "frame-999", timestampSeconds: 999, why: "Forged", coversStartSeconds: null, coversEndSeconds: null }],
+          }),
+        })
+        // Direct Pass 2 observes all 10 candidate frames
+        .mockResolvedValueOnce({ output_text: JSON.stringify(answer("frame-0", 0)) })
+        .mockResolvedValueOnce({
+          output_text: JSON.stringify({
+            supportingFrames: [{ frameId: "frame-0", timestampSeconds: 0 }],
+            representativeFrame: { frameId: "frame-0", timestampSeconds: 0 },
+            resourceIntent: "none",
+            resourceEvidence: "",
+          }),
+        });
+      const observer = new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision", {
+        audioObserver: { observe: async () => audio },
+      });
+      const result = await observer.observe(media(file, 10), "Song lyrics");
+      expect(result.coverage.mode).toBe("complete_retained");
+      expect(result.coverage.observedFrameCount).toBe(10);
+      expect(result.frameCuration).toBeUndefined();
+      expect(result.limitations.join(" ")).toContain("fell back to direct observation");
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+
+  it("canonicalizes minor <=0.5s timestamp drift on a valid triage frameId without falling back", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "video-triage-drift-"));
+    try {
+      const file = path.join(directory, "frame.jpg");
+      await writeFile(file, "frame-bytes");
+      const create = vi.fn()
+        .mockResolvedValueOnce({
+          output_text: JSON.stringify({
+            reelType: "visual_list",
+            selectedFrames: [
+              // frame-2 has canonical timestamp 2, model echoes 2.5 (adjacent 0.5s drift)
+              { frameId: "frame-2", timestampSeconds: 2.5, why: "Font sample", coversStartSeconds: 1, coversEndSeconds: 4 },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({ output_text: JSON.stringify(answer("frame-2", 2)) })
+        .mockResolvedValueOnce({
+          output_text: JSON.stringify({
+            supportingFrames: [{ frameId: "frame-2", timestampSeconds: 2 }],
+            representativeFrame: { frameId: "frame-2", timestampSeconds: 2 },
+            resourceIntent: "none",
+            resourceEvidence: "",
+          }),
+        });
+      const observer = new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision", {
+        audioObserver: { observe: async () => audio },
+      });
+      const result = await observer.observe(media(file, 10), "Song lyrics");
+      expect(result.coverage.mode).toBe("curated");
+      expect(result.coverage.observedFrameCount).toBe(1);
+      expect(result.coverage.sampledTimestamps).toEqual([2]);
+      expect(result.frameCuration?.selectedFrames).toEqual([{ timestampSeconds: 2, supports: "Demonstrated object" }]);
+      expect(result.frameCuration?.droppedFrames.find(d => d.timestampSeconds === 3)?.coveredByTimestampSeconds).toBe(2);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
 });

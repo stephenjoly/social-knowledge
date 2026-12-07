@@ -57,6 +57,8 @@ const shortLabels: Record<FrameSelectionReason, string> = {
   sharper: "Retained · sharper",
   similar: "Skipped: similar",
   replaced_by_sharper: "Skipped: sharper kept",
+  redundant: "Skipped: same insight",
+  unneeded: "Skipped: not needed",
 };
 
 /** Sample IDs index the uniform sampling grid, so related times are exact. */
@@ -69,6 +71,9 @@ function relatedTime(frame: PublicGalleryFrame, framesPerSecond: number) {
 
 function reasonText(frame: PublicGalleryFrame, framesPerSecond: number) {
   const related = relatedTime(frame, framesPerSecond);
+  if (frame.retained && frame.supportingNote) {
+    return `Kept to support: ${frame.supportingNote}.`;
+  }
   switch (frame.reason) {
     case "distinct":
       return "Retained: visibly different from the previous retained frame.";
@@ -86,10 +91,28 @@ function reasonText(frame: PublicGalleryFrame, framesPerSecond: number) {
       return related
         ? `Skipped: replaced by the sharper similar frame at ${related}.`
         : "Skipped: replaced by a sharper similar frame.";
+    case "redundant":
+      return related
+        ? `Skipped: repeats the same insight or scene as the kept frame at ${related}.`
+        : "Skipped: repeats an insight or scene already represented by another kept frame.";
+    case "unneeded":
+      return "Skipped: transition, background motion, or filler frame not needed to support the note.";
   }
 }
 
 function coverageText(meta: Meta) {
+  if (meta.coverage === "curated") {
+    const scanned = meta.scannedFrameCount ?? meta.sampledFrameCount;
+    const observed = meta.observedFrameCount ?? meta.retainedFrameCount;
+    const noun = meta.retainedFrameCount === 1 ? "frame" : "frames";
+    return `Visual analysis scanned ${scanned} candidate frames across the full video, inspected ${observed} in detail, and kept ${meta.retainedFrameCount} key ${noun} supporting the note.`;
+  }
+  if (meta.coverage === "curated_overview") {
+    const scanned = meta.scannedFrameCount ?? "some";
+    const observed = meta.observedFrameCount ?? meta.retainedFrameCount;
+    const noun = meta.retainedFrameCount === 1 ? "frame" : "frames";
+    return `Long video: visual analysis scanned an overview of ${scanned} candidate frames, inspected ${observed} in detail, and kept ${meta.retainedFrameCount} key ${noun}.`;
+  }
   if (meta.coverage === "complete_retained")
     return `Visual analysis reviewed all ${meta.retainedFrameCount} retained frames.`;
   if (meta.coverage === "sampled_overview")
@@ -153,7 +176,11 @@ function RetryImage({
 }
 
 function cardLabel(frame: PublicGalleryFrame) {
-  return `Frame at ${frameTime(frame.timestampSeconds)}, ${shortLabels[frame.reason]}${frame.summaryFrame ? ", summary frame" : ""}`;
+  const detail =
+    frame.retained && frame.supportingNote
+      ? frame.supportingNote
+      : shortLabels[frame.reason];
+  return `Frame at ${frameTime(frame.timestampSeconds)}, ${detail}${frame.summaryFrame ? ", summary frame" : ""}`;
 }
 
 /** Frames tab content. Requests nothing until the tab is first selected. */
@@ -406,8 +433,9 @@ export function FramesPane({
           )}
         </p>
         <p className="cf-help">
-          Sampled frames are taken at a fixed interval, not every frame encoded
-          in the video. Similar consecutive frames are skipped before analysis.
+          {meta.coverage === "curated" || meta.coverage === "curated_overview"
+            ? "Sampled frames are taken at a fixed interval, then narrowed to the key frames that support distinct insights in the note."
+            : "Sampled frames are taken at a fixed interval, not every frame encoded in the video. Similar consecutive frames are skipped before analysis."}
         </p>
         <p className="cf-help" data-testid="frames-coverage">
           {coverageText(meta)}
@@ -499,7 +527,18 @@ export function FramesPane({
                         {frameTime(frame.timestampSeconds)}
                       </span>
                     </span>
-                    <span className="cf-label">{shortLabels[frame.reason]}</span>
+                    <span
+                      className="cf-label"
+                      title={
+                        frame.retained && frame.supportingNote
+                          ? frame.supportingNote
+                          : undefined
+                      }
+                    >
+                      {frame.retained && frame.supportingNote
+                        ? frame.supportingNote
+                        : shortLabels[frame.reason]}
+                    </span>
                   </button>
                 </li>
               );
@@ -592,13 +631,17 @@ function FrameViewer({
   const time = frameTime(frame.timestampSeconds);
   const atEnd = index >= loaded - 1 && !canLoadMore;
   const observed =
-    !frame.retained || frame.observed === null
+    frame.observed === null
       ? null
-      : frame.observed
-        ? "Reviewed by visual analysis."
-        : coverage === "sampled_overview"
-          ? "Not part of the visual analysis overview."
-          : "Not reviewed by visual analysis.";
+      : frame.retained
+        ? frame.observed
+          ? "Reviewed by visual analysis."
+          : coverage === "sampled_overview"
+            ? "Not part of the visual analysis overview."
+            : "Not reviewed by visual analysis."
+        : frame.observed
+          ? "Reviewed in detail during analysis, then pruned as unnecessary for the final note."
+          : null;
 
   return (
     <div
