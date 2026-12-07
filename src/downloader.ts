@@ -152,44 +152,52 @@ export class MediaDownloader {
           this.connections?.markSuccess(ownerUserId, platform);
       } catch (error) {
         const failure = this.classifyDownloadError(error);
-        if (
-          platform === "instagram" &&
-          cookieArgs.length > 0 &&
-          failure instanceof CaptureFailure &&
+        const usingInstagramCookies =
+          platform === "instagram" && cookieArgs.length > 0;
+        const instagramSessionRejected =
+          usingInstagramCookies &&
+          error !== null &&
+          typeof error === "object" &&
+          "stderr" in error &&
+          typeof error.stderr === "string" &&
+          /^ERROR: \[Instagram\][^\r\n]*\bHTTP Error 401: Unauthorized\b/im.test(
+            error.stderr,
+          );
+        const instagramJsonFailure =
           failure.code === "platform_temporary" &&
-          /failed to parse json\b/i.test(failure.diagnostic)
-        ) {
-          // The authenticated API can return an empty response for a public
-          // post. Start clean and try the public route without validating the
-          // saved connection or inheriting cookies from yt-dlp configuration.
-          await rm(workDir, { recursive: true, force: true });
-          await mkdir(workDir, { recursive: true });
-          try {
-            await execa(
-              "yt-dlp",
-              [
-                ...args,
-                "--ignore-config",
-                "--no-cookies",
-                "--no-cookies-from-browser",
-                "--",
-                sourceUrl,
-              ],
-              { timeout: 15 * 60_000, reject: true },
-            );
-          } catch (anonymousError) {
-            throw this.classifyDownloadError(anonymousError);
-          }
-        } else {
-          if (
-            uploadedCookies &&
-            ownerUserId &&
-            platform &&
-            failure instanceof CaptureFailure &&
-            failure.code === "authentication_required"
-          )
-            this.connections?.markAuthenticationRequired(ownerUserId, platform);
-          throw failure;
+          /failed to parse json\b/i.test(failure.diagnostic);
+        const retryAnonymously =
+          usingInstagramCookies && (instagramSessionRejected || instagramJsonFailure);
+
+        if (
+          uploadedCookies &&
+          ownerUserId &&
+          platform &&
+          (instagramSessionRejected || failure.code === "authentication_required")
+        )
+          this.connections?.markAuthenticationRequired(ownerUserId, platform);
+
+        if (!retryAnonymously) throw failure;
+
+        // A public post can still be reachable after a saved-session error.
+        // Start clean and prevent yt-dlp configuration from reusing cookies.
+        await rm(workDir, { recursive: true, force: true });
+        await mkdir(workDir, { recursive: true });
+        try {
+          await execa(
+            "yt-dlp",
+            [
+              ...args,
+              "--ignore-config",
+              "--no-cookies",
+              "--no-cookies-from-browser",
+              "--",
+              sourceUrl,
+            ],
+            { timeout: 15 * 60_000, reject: true },
+          );
+        } catch (anonymousError) {
+          throw this.classifyDownloadError(anonymousError);
         }
       }
     } finally {
@@ -274,7 +282,7 @@ export class MediaDownloader {
     return Number.isFinite(duration) ? duration : null;
   }
 
-  private classifyDownloadError(error: unknown): Error {
+  private classifyDownloadError(error: unknown): CaptureFailure {
     const detail =
       error && typeof error === "object"
         ? `${"stderr" in error ? String(error.stderr) : ""}\n${"stdout" in error ? String(error.stdout) : ""}`.toLowerCase()

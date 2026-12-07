@@ -40,6 +40,11 @@ const jsonFailure = {
     "ERROR: [Instagram] synthetic-reel: Failed to parse JSON (caused by JSONDecodeError(\"Expecting value in '': line 1 column 1 (char 0)\"))",
   stdout: "[Instagram] synthetic-reel: Downloading video info",
 };
+const unauthorizedFailure = {
+  stderr:
+    "ERROR: [Instagram] synthetic-reel: Unable to download video info: HTTP Error 401: Unauthorized",
+  stdout: jsonFailure.stdout,
+};
 
 afterEach(async () => {
   runCommand.mockReset();
@@ -96,9 +101,14 @@ async function writeDownload(args: string[]) {
 }
 
 describe("Instagram anonymous fallback", () => {
-  it.each(["uploaded", "configured"] as const)(
-    "recovers a %s-cookie JSON failure without reusing cookies or partial output",
-    async (cookieSource) => {
+  it.each([
+    ["uploaded", "JSON error", jsonFailure, "connected"],
+    ["configured", "JSON error", jsonFailure, "connected"],
+    ["uploaded", "HTTP 401", unauthorizedFailure, "needs_attention"],
+    ["configured", "HTTP 401", unauthorizedFailure, "connected"],
+  ] as const)(
+    "recovers a %s-cookie %s without reusing cookies or partial output",
+    async (cookieSource, _reason, authenticatedFailure, expectedStatus) => {
       const { config, connections, owner, downloader } =
         await fixture(cookieSource);
       const markSuccess = vi.spyOn(connections, "markSuccess");
@@ -113,7 +123,7 @@ describe("Instagram anonymous fallback", () => {
           const output = args[args.indexOf("--output") + 1]!;
           await writeFile(output.replace("%(ext)s", "mp4.part"), "partial");
           await writeFile(output.replace("%(ext)s", "info.json"), "stale-info");
-          throw jsonFailure;
+          throw authenticatedFailure;
         })
         .mockImplementationOnce(async (_command, args) => {
           expect(await readdir(path.join(config.workDir, "job"))).toEqual([]);
@@ -160,7 +170,7 @@ describe("Instagram anonymous fallback", () => {
           "synthetic-cookie",
         );
         expect(connections.list(owner.id)[1]).toMatchObject({
-          status: "connected",
+          status: expectedStatus,
           lastUsedAt: null,
         });
       }
@@ -169,6 +179,23 @@ describe("Instagram anonymous fallback", () => {
       });
     },
   );
+
+  it("keeps a login-required anonymous result after a saved-session 401", async () => {
+    const { connections, owner, downloader } = await fixture();
+    runCommand
+      .mockRejectedValueOnce(unauthorizedFailure)
+      .mockRejectedValueOnce({ stderr: "ERROR: [Instagram] Login required" });
+
+    await expect(
+      downloader.download("job", instagramUrl, owner.id),
+    ).rejects.toMatchObject({ code: "authentication_required" });
+
+    expect(runCommand).toHaveBeenCalledTimes(2);
+    expect(connections.list(owner.id)[1]).toMatchObject({
+      status: "needs_attention",
+      lastUsedAt: null,
+    });
+  });
 
   it.each([
     ["Private post", "private_post"],
@@ -203,6 +230,21 @@ describe("Instagram anonymous fallback", () => {
       });
     },
   );
+
+  it("leaves a terminal error after a nonfatal 401 warning classified as a format error", async () => {
+    const { connections, owner, downloader } = await fixture();
+    runCommand.mockRejectedValueOnce({
+      stderr:
+        "WARNING: [Instagram] HTTP Error 401: Unauthorized\nERROR: [Instagram] No video formats",
+    });
+
+    await expect(
+      downloader.download("job", instagramUrl, owner.id),
+    ).rejects.toMatchObject({ code: "unsupported_format" });
+
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(connections.list(owner.id)[1]?.status).toBe("connected");
+  });
 
   it.each([
     ["Private post", "private_post"],
@@ -240,9 +282,12 @@ describe("Instagram anonymous fallback", () => {
     expect(connections.list(owner.id)[1]?.lastUsedAt).not.toBeNull();
   });
 
-  it("does not retry an already anonymous Instagram request", async () => {
+  it.each([
+    ["JSON error", jsonFailure],
+    ["HTTP 401", unauthorizedFailure],
+  ])("keeps an already anonymous Instagram request at one attempt (%s)", async (_reason, failure) => {
     const { owner, downloader } = await fixture("none");
-    runCommand.mockRejectedValue(jsonFailure);
+    runCommand.mockRejectedValue(failure);
 
     await expect(
       downloader.download("job", instagramUrl, owner.id),
@@ -252,13 +297,16 @@ describe("Instagram anonymous fallback", () => {
     expect(runCommand.mock.calls[0]?.[1]).not.toContain("--cookies");
   });
 
-  it("does not add an anonymous retry to Facebook", async () => {
+  it.each([
+    ["JSON error", jsonFailure],
+    ["HTTP 401", unauthorizedFailure],
+  ])("keeps a failed Facebook request at one attempt (%s)", async (_reason, failure) => {
     const { owner, downloader, sourceUrl } = await fixture(
       "uploaded",
       "facebook",
     );
     runCommand.mockRejectedValue({
-      stderr: "ERROR: [Facebook] Failed to parse JSON",
+      stderr: failure.stderr.replace("[Instagram]", "[Facebook]"),
     });
 
     await expect(

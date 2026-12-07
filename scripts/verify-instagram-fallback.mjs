@@ -38,6 +38,10 @@ if (process.argv.includes("--check-ytdlp")) {
 
 const root = await mkdtemp(path.join(tmpdir(), "instagram-fallback-smoke-"));
 const originalPath = process.env.PATH;
+const rejectedSession = process.argv.includes("--http-401");
+const failureMessage = rejectedSession
+  ? "Unable to download video info: HTTP Error 401: Unauthorized"
+  : "Failed to parse JSON";
 let store;
 try {
   const bin = path.join(root, "bin");
@@ -55,7 +59,7 @@ await appendFile(${JSON.stringify(attemptsPath)}, JSON.stringify({ authenticated
 if (cookieIndex !== -1) {
   assert.match(await readFile(args[cookieIndex + 1], "utf8"), /synthetic-session/);
   await writeFile(output.replace("%(ext)s", "mp4.part"), "incomplete");
-  process.stderr.write("ERROR: [Instagram] synthetic-reel: Failed to parse JSON\\n");
+  process.stderr.write(${JSON.stringify(`ERROR: [Instagram] synthetic-reel: ${failureMessage}\n`)});
   process.exit(1);
 }
 assert.deepEqual(await readdir(path.dirname(output)), []);
@@ -95,13 +99,15 @@ await writeFile(output.replace("%(ext)s", "mp4"), "synthetic-video");
     (await readFile(attemptsPath, "utf8")).trim().split("\n").map(JSON.parse),
     [{ authenticated: true }, { authenticated: false }],
   );
-  assert.equal(connections.list(owner.id)[1].lastUsedAt, null);
+  const instagram = connections.list(owner.id)[1];
+  assert.equal(instagram.status, rejectedSession ? "needs_attention" : "connected");
+  assert.equal(instagram.lastUsedAt, null);
   assert.match(
     connections.cookiesFor(owner.id, "instagram"),
     /synthetic-session/,
   );
   console.log(
-    "Instagram fallback smoke passed: authenticated JSON failure -> anonymous download; source and saved session preserved.",
+    `Instagram fallback smoke passed (${rejectedSession ? "HTTP 401" : "JSON error"}). The anonymous attempt saved the video and preserved the source and session.`,
   );
 } finally {
   if (originalPath === undefined) delete process.env.PATH;
