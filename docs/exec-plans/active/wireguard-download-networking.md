@@ -1,6 +1,6 @@
 # Optional administrator-managed WireGuard downloads
 
-Status: active
+Status: implementation and local verification complete; GitHub publication awaiting approval
 Owner: Codex / Stephen
 Started: 2026-12-07
 
@@ -48,17 +48,27 @@ workspace contains unrelated capture-video work and an active reviewer.
 
 - [x] Inspect current code, deployment, authorization, storage, and sample profile structure.
 - [x] Create isolated feature branch/worktree from freshly fetched staging.
-- [ ] Prove Linux namespace and DNS behavior using synthetic keys and endpoints.
-- [ ] Implement validated supervisor and application service/storage/API.
-- [ ] Integrate queue recovery and administrator settings.
-- [ ] Complete security, browser, full-check and Linux integration verification.
-- [ ] Publish draft PR/preview and review instructions; update durable docs.
+- [x] Prove Linux namespace and DNS behavior using synthetic keys and endpoints.
+- [x] Implement validated supervisor and application service/storage/API.
+- [x] Integrate queue recovery and administrator settings.
+- [x] Complete focused security, browser, full-check and Linux integration verification.
+- [x] Provide a loopback synthetic preview, review instructions and durable documentation.
+- [ ] Publish the feature branch, tracking issue and draft PR after publication approval.
 
 ## Decisions
 
 - 2026-12-07: V1 uses Linux Docker with kernel WireGuard; unsupported hosts cannot
   enable protection. No privileged mode, host networking, Docker socket, or real keys.
 - 2026-12-07: All profile values are data, never wg-quick scripts or shell commands.
+- 2026-12-07: A lifetime pipe ties a namespace to the supervisor process.
+  Linux parent-death signals follow the creating thread; RPC handler threads are
+  short-lived and cannot own the lifetime of a persistent namespace.
+- 2026-12-07: The privileged broker has no DAC override or CHOWN capability.
+  It validates output paths lexically; the ordinary application user opens media.
+  Its control socket is restricted to root and the application group.
+- 2026-12-07: Check kernel, capabilities, namespace and Docker DNS support before
+  permitting activation. A supported host's failed connection attempt preserves
+  enabled protection intent; unsupported startup cannot silently enable it.
 
 ## Verification
 
@@ -66,6 +76,47 @@ Use vm-dev's Linux Docker only for task-labelled disposable fixtures, without
 changing existing services, host routing, credentials or production data. Run
 focused Vitest checks, npm run check, browser acceptance and a synthetic WireGuard
 peer failure/recovery harness. Keep screenshots in a linked review folder.
+
+### Completed verification
+
+Tested executable source: 9c291ca270a0fd7b0cb07207cf40c935cdfa69fe.
+
+- Built the actual Node 22 / Debian application image and parsed the optional
+  Compose configuration. Ordinary startup retains its existing restricted user.
+- Real kernel WireGuard fixture passed DNS/HTTP routing, sole-interface and
+  IPv4/IPv6 route checks, unprivileged execution, no-new-privileges, environment
+  credential exclusion, cancellation, generation fencing, outage/recovery and
+  tunnel deletion. All keys and peer endpoints were synthetic.
+- Packaged administrator activation, safe response projection, real protected
+  download RPC, persisted protection after restart, and unavailable-supervisor
+  startup passed. Ordinary app networking stayed available.
+- Full npm run check passed inside the Linux application environment with
+  development tools installed and VITEST_MAX_WORKERS=4: 67 files / 737 TypeScript
+  tests, then all 7 Python control-plane tests.
+- The administrator browser journey passed upload, manual entry, exit-IP
+  display, outage/recovery, explicit disabling, member denial, unsupported
+  installation state and mobile overflow checks.
+- An isolated CLI browser verified real preview sign-in, the explicit synthetic
+  review warning, and an authenticated HTTP-200 sample-profile attachment.
+- The design detector found no issues in the new component. Its 9 palette
+  advisories concern existing settings metadata, which was preserved.
+- Earlier Mac full runs hit filesystem-alias and maximum-duration media-fixture
+  timeouts. Canonical temporary paths resolved the path issues; Linux full checks
+  are the final passing evidence rather than a claim that every Mac run passed.
+
+The synthetic preview is http://127.0.0.1:4196/app?settings=network.
+See [the review guide](../../guide/vpn-review.md) for demo accounts, sample upload,
+screen states and outage controls. Screenshots and a concise verification receipt
+are retained locally under the ignored artifacts/vpn-review directory.
+
+No production deployment or real-provider profile connection was performed.
+Disposable Docker containers/networks were removed by the harness; no durable
+homelab service or host configuration changed, so no wiki update was needed.
+
+Automatic approval review rejected creating the GitHub tracking issue because
+coding/validation authorization was not accepted as authorization to publish
+implementation details. No issue, PR, or branch publication was performed.
+All implementation checkpoints are local and ready for publication approval.
 
 ## Risks and recovery
 
