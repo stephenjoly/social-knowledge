@@ -200,6 +200,47 @@ it("keeps already-covered numbered sections intact when injecting a missing same
   expect(result.takeaways).toContain("2/2 — Desk hook: Holds headphones on a shelf edge.");
 });
 
+it("sanitizes rounded, null, or out-of-range frame evidence timestamps without failing the capture", async () => {
+  const { VIDEO_PLAYBOOK_VERSION } = await import("../src/video-playbook.js");
+  const f0 = { frameId: "frame-0", timestampSeconds: 2.5 };
+  const f1 = { frameId: "frame-1", timestampSeconds: 10.5 };
+  const observation: import("../src/video-observer.js").VideoUnderstanding = {
+    version: 1, playbookVersion: VIDEO_PLAYBOOK_VERSION,
+    coverage: { mode: "complete_retained", retainedFrameCount: 2, observedFrameCount: 2, sampledTimestamps: [2.5, 10.5], durationSeconds: 15, warnings: [] },
+    items: [
+      { id: "item-1", name: "Label card", function: "Shows the title card.", actions: [], visibleText: ["Title"], supportingFrames: [f0], representativeFrame: f0, uncertainties: [], resourceIntent: "none", resourceEvidence: "" },
+    ],
+    transcriptRelevance: { kind: "unrelated", explanation: "Music", basis: "cross_modal_inference" },
+    audio: { kind: "music_only", description: "Music", basis: "audio_model", sampledRanges: [] }, representativeTimestampSeconds: 2.5, limitations: [],
+  };
+  const create = vi.fn().mockResolvedValue({
+    output_text: JSON.stringify({
+      title: "Label card",
+      synopsis: "Title card overview.",
+      whyUseful: null,
+      takeaways: ["Label card displays the main title."],
+      topics: [],
+      entities: [],
+      recommendations: [],
+      claimsNeedingVerification: [],
+      evidence: [
+        { claim: "Rounded frame citation", source: "frame", timestampSeconds: 10, quote: null },
+        { claim: "Null frame citation", source: "frame", timestampSeconds: null, quote: null },
+        { claim: "Hallucinated frame citation", source: "frame", timestampSeconds: 99, quote: null },
+        { claim: "Transcript quote", source: "transcript", timestampSeconds: null, quote: "Hello" },
+      ],
+      classification: { primaryDomain: "Other", country: null, city: null, subcategory: "Other", secondaryTopics: [], confidence: 0.5 },
+    }),
+  });
+  const media = { framePaths: ["private-path"], frames: [{ path: "private-path", timestampSeconds: 2.5 }], metadata: { comments: [], webpageUrl: "https://instagram.com/reel/ts", uploader: null, description: null } } as unknown as ProcessedMedia;
+  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "", null);
+  // 10 snaps to 10.5; null & 99 are dropped; transcript evidence and verified item frame 2.5 remain
+  expect(result.evidence).toContainEqual({ claim: "Rounded frame citation", source: "frame", timestampSeconds: 10.5, quote: null });
+  expect(result.evidence).toContainEqual({ claim: "Transcript quote", source: "transcript", timestampSeconds: null, quote: "Hello" });
+  expect(result.evidence).toContainEqual({ claim: "Label card: Shows the title card.", source: "frame", timestampSeconds: 2.5, quote: null });
+  expect(result.evidence.some(e => e.claim === "Null frame citation" || e.claim === "Hallucinated frame citation")).toBe(false);
+});
+
 it("groups distinct physical components under their observed numbered demonstration", async () => {
   const { VIDEO_PLAYBOOK_VERSION } = await import("../src/video-playbook.js");
   const items = ["Zipper connector", "Bottle ring"].map((name, index) => {

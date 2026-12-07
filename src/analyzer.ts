@@ -174,7 +174,7 @@ export class Analyzer {
         "Classify using only the supplied controlled domain and subcategory values. Destination-planning content belongs under Travel; recipes and non-trip-specific food knowledge belong under Food & Drink.",
         "Use country and city only when clearly supported. If classification is uncertain, choose Other with confidence below 0.65.",
         "Use only the supplied source material. Never invent an address, identity, fact, or timestamp.",
-        "Prefer concise topics. Include evidence for key facts/items and use null when unavailable.",
+        "Prefer concise topics. Include evidence for key facts/items; for evidence with source='frame', timestampSeconds must be an exact number from sampledTimestamps (never null, never rounded), and use null for quote or non-frame timestampSeconds when unavailable.",
       ].join(" "),
       input: [{
         role: "user",
@@ -202,9 +202,27 @@ export class Analyzer {
       const observed = videoUnderstanding;
       // External discovery is out of scope; do not invent resource URLs.
       result.recommendations = result.recommendations.filter(text => !/https?:\/\//i.test(text));
-      const timestamps = new Set(observed.coverage.sampledTimestamps);
-      if (result.evidence.some(evidence => evidence.source === "frame" && (evidence.timestampSeconds === null || !timestamps.has(evidence.timestampSeconds))))
-        throw new Error("Summary returned unsupported visual evidence timestamp");
+      const sampledTimestamps = observed.coverage.sampledTimestamps;
+      const timestamps = new Set(sampledTimestamps);
+      const snapSampledTimestamp = (ts: number | null): number | null => {
+        if (ts === null) return null;
+        if (timestamps.has(ts)) return ts;
+        let best: number | null = null;
+        let bestDiff = 0.5001;
+        for (const candidate of sampledTimestamps) {
+          const diff = Math.abs(candidate - ts);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            best = candidate;
+          }
+        }
+        return best;
+      };
+      result.evidence = result.evidence.flatMap(evidence => {
+        if (evidence.source !== "frame") return [evidence];
+        const snapped = snapSampledTimestamp(evidence.timestampSeconds);
+        return snapped === null ? [] : [{ ...evidence, timestampSeconds: snapped }];
+      });
       // Filter only false-absence hallucinations claiming an observed item wasn't shown,
       // while preserving well-synthesized takeaways for unnumbered videos (recipes, places,
       // tutorials, reviews). Deterministically guard explicitly numbered demonstrations
