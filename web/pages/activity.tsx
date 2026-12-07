@@ -306,6 +306,8 @@ const safeActivityMessages = new Set([
   "Instagram reel found",
   "Facebook post found",
   "Download started",
+  "Using saved video",
+  "Video saved",
   "Media prepared",
   "Waiting for media download",
   "Transcript ready",

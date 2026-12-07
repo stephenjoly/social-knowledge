@@ -29,6 +29,16 @@ test("Activity plays a saved video after analysis fails and offers analysis retr
   expect(src).toMatch(/^\/api\/v1\/jobs\/[0-9a-f-]+\/video$/);
   await page.screenshot({ path: info.outputPath("activity-saved-video-desktop.png") });
 
+  await details.getByRole("button", { name: "Show timing and logs" }).click();
+  const logEntries = details.getByRole("list", { name: "Processing log entries" });
+  await expect(logEntries).toBeVisible();
+  await expect(logEntries).toContainText("Processing media · Video saved");
+  const copyLogs = details.getByRole("button", { name: "Copy safe logs" });
+  await expect(copyLogs).toBeVisible();
+  await copyLogs.scrollIntoViewIfNeeded();
+  await expect(copyLogs).toBeInViewport();
+  await details.getByRole("button", { name: "Hide timing and logs" }).click();
+
   await page.setViewportSize({ width: 390, height: 844 });
   await openVideo.click();
   await expect(details.getByRole("heading", { name: savedVideoFixtureTitle })).toBeVisible();

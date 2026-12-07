@@ -1,6 +1,6 @@
 # Keep a saved video when analysis fails
 
-Status: active
+Status: complete (implementation and preview acceptance)
 Owner: Stephen / Codex
 Started: 2026-12-07
 
@@ -46,7 +46,7 @@ against disposable data, then open a PR targeting staging.
 
 - [x] Confirm the production failure and agree on the recovery behavior.
 - [x] Implement and verify durable video, retry, and owner-scoped playback.
-- [ ] Verify Activity at desktop and phone widths and in the native PR preview.
+- [x] Verify Activity at desktop and phone widths and in the native PR preview.
 
 ## Decisions
 
@@ -55,13 +55,40 @@ against disposable data, then open a PR targeting staging.
 
 ## Verification
 
-Run focused worker and API tests, `npm run check`, and Playwright Activity
-acceptance. Seed a synthetic failed Reel for preview playback and retry.
-To run the disposable browser case locally, use
-`SAVED_VIDEO_REVIEW=true npx tsx scripts/ui-e2e.ts e2e/saved-video.spec.ts`.
-After an approved production promotion, retry the original failed job and
-verify its video is available through Activity if analysis still reaches the
-limit.
+After review hardening, final QA passed `npm run check` (65 test files,
+730 tests). The saved-video integration test covered restart, cross-owner
+access, Range playback, missing and symlinked files, and publication against
+the same saved file. The synthetic Playwright run
+(`SAVED_VIDEO_REVIEW=true npx tsx scripts/ui-e2e.ts e2e/saved-video.spec.ts`)
+passed at desktop and phone widths, verifying Activity playback, seeking,
+and the retry receipt.
+
+The [native preview for PR #99](https://github.com/stephenjoly/social-knowledge/pull/99)
+passed the public smoke test. The signed-in `demo-member` played the saved
+video and sought through it in Activity, receiving a private byte-range
+response.
+
+The review hardening pass covered the Activity log allowlist, RFC 9110 Range
+clamping, error cause preservation, deduplication cleanup, and a
+production-shaped SQLite migration test.
+
+Live browser QA caught a desktop inspector overflow with a saved video.
+The fix in `web/activity.css` keeps the expanded **Show timing and logs**
+section reachable on desktop, with coverage in `e2e/saved-video.spec.ts`.
+Live QA verified the `Processing media · Video saved` log entry, RFC 9110
+past-EOF Range clamping (`206`), and invalid Range rejection (`416`).
+
+## Rollout
+
+Merge [PR #99](https://github.com/stephenjoly/social-knowledge/pull/99) into
+`staging`. Verify the exact deployed SHA, SQLite migration, and saved-video
+journey on permanent staging. Take and verify an online production SQLite
+backup before promoting `staging` to `main` through the release PR. Verify
+the production SHA, migration, and capture flow, then retry
+`12e5512d-d594-4acc-b4fe-44e42f3a1d2a`. The first retry needs a fresh
+download; confirm the capture publishes or, if analysis still fails, that
+the saved video is playable in Activity. Permanent staging verification
+and production rollout are pending.
 
 ## Risks and recovery
 

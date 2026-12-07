@@ -241,23 +241,25 @@ function streamMedia(
 ) {
   reply
     .header("Accept-Ranges", "bytes")
-    .header("Content-Type", file.mimeType)
     .header("X-Content-Type-Options", "nosniff")
     .header("Cache-Control", cacheControl);
-  if (range) {
+  if (range !== undefined) {
     const match = /^bytes=(\d+)-(\d*)$/.exec(range);
     const start = Number(match?.[1]);
-    const end = match?.[2] ? Number(match[2]) : file.size - 1;
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
-        start > end || end >= file.size)
+    const rawEnd = match?.[2] ? Number(match[2]) : file.size - 1;
+    if (!match || file.size <= 0 ||
+        !Number.isSafeInteger(start) || !Number.isSafeInteger(rawEnd) ||
+        start >= file.size || start > rawEnd)
       return reply.code(416).header("Content-Range", `bytes */${file.size}`).send();
+    const end = Math.min(rawEnd, file.size - 1);
     reply
       .code(206)
+      .header("Content-Type", file.mimeType)
       .header("Content-Range", `bytes ${start}-${end}/${file.size}`)
       .header("Content-Length", end - start + 1);
     return reply.send(createReadStream(file.path, { start, end }));
   }
-  reply.header("Content-Length", file.size);
+  reply.header("Content-Type", file.mimeType).header("Content-Length", file.size);
   return reply.send(createReadStream(file.path));
 }
 

@@ -782,6 +782,25 @@
   .activity-main > * {
     flex: none;
   }
+
+  .activity-inspector {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .activity-inspector-head,
+  .activity-checklist {
+    flex: none;
+  }
+
+  /* The player can leave no remaining height for the logs. Let the inspector scroll to them. */
+  .activity-inspector:has(.activity-saved-video) .activity-troubleshooting {
+    flex: none;
+  }
+
+  .activity-inspector:has(.activity-saved-video) .activity-log ol {
+    max-height: 280px;
+  }
 }
 
 @media (max-width: 1100px) {

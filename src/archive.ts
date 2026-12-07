@@ -109,8 +109,8 @@ export class MediaArchive {
       const videoPath = path.join(destination, fileName);
       await rename(temp, videoPath);
       return { saved, videoPath };
-    } catch {
-      throw new Error("Could not save validated video");
+    } catch (error) {
+      throw new Error("Could not save validated video", { cause: error });
     } finally {
       if (scratch) await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
     }
