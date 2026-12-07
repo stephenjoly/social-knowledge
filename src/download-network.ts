@@ -97,6 +97,7 @@ export class DownloadNetworkService {
     if (this.connectionError === "vpn_credentials_unavailable") return false;
     try {
       const status = await this.supervisor.status();
+      if (!status.available) return false;
       if (status.available && status.ready) {
         this.connectionError = null;
         return true;
@@ -137,6 +138,8 @@ export class DownloadNetworkService {
     const previous = this.storage.read();
     this.switching = true;
     try {
+      const runtime = await this.supervisor.status().catch(() => null);
+      if (!runtime?.available) throw new Error("vpn_setup_required");
       this.revision++;
       this.lastReconnect = Date.now();
       if (previous.enabled) {

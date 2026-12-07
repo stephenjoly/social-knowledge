@@ -49,6 +49,13 @@ describe("instance download networking", () => {
     await expect(service.run(["unused"])).rejects.toBeInstanceOf(DownloadNetworkPaused);
     expect(supervisor.download).not.toHaveBeenCalled();
   });
+  it("refuses unsupported installations before changing the default protection intent", async () => {
+    const { service, supervisor, admin, store } = await fixture();
+    supervisor.runtime.available = false;
+    await expect(service.enable(admin.id, { profile: syntheticVpnProfile })).rejects.toThrow("vpn_setup_required");
+    expect(new DownloadNetworkStore(store).read().enabled).toBe(0);
+    expect(supervisor.activate).not.toHaveBeenCalled();
+  });
   it("keeps the working profile when a replacement test fails", async () => {
     const { service, supervisor, admin, store } = await fixture();
     await service.enable(admin.id, { profile: syntheticVpnProfile });

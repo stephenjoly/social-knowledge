@@ -48,7 +48,7 @@ class SupervisorTests(unittest.TestCase):
         FakeNamespace.created = []
         self.patch = patch.object(vpn, "Namespace", FakeNamespace)
         self.patch.start()
-        self.broker = vpn.Broker()
+        self.broker = vpn.Broker(check_host=False)
         # Suppress background network checks; dispatch is exercised synchronously.
         self.broker.stopping.set()
 
@@ -64,6 +64,12 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(len(FakeNamespace.created), 1)
         self.assertTrue(self.broker.ready)
         self.assertGreater(self.broker.generation, state["generation"])
+
+    def test_unsupported_host_refuses_activation_without_creating_a_namespace(self):
+        self.broker.available = False
+        with self.assertRaises(vpn.VpnError):
+            self.broker.dispatch({"operation": "activate", "profile": profile()})
+        self.assertEqual(FakeNamespace.created, [])
 
     def test_failed_replacement_restores_the_previous_profile(self):
         self.broker.dispatch({"operation": "activate", "profile": profile()})

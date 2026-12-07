@@ -412,14 +412,41 @@ class NamespaceWorker:
         raise VpnError("invalid_request")
 
 
+def host_supported():
+    interface = "sk" + uuid.uuid4().hex[:10]
+    created = False
+    try:
+        capabilities = next(line.split()[1] for line in
+                            pathlib.Path("/proc/self/status").read_text().splitlines()
+                            if line.startswith("CapEff:"))
+        if any(not (int(capabilities, 16) & (1 << bit)) for bit in (5, 6, 7, 10, 12, 21)):
+            return False
+        resolvers = [line.split()[1] for line in pathlib.Path("/etc/resolv.conf").read_text().splitlines()
+                     if line.split() and line.split()[0] == "nameserver"]
+        if not resolvers or any(not ipaddress.ip_address(value).is_loopback or
+                                ipaddress.ip_address(value).version != 4 for value in resolvers):
+            return False
+        run(["unshare", "--net", "--", "true"])
+        run(["ip", "link", "add", interface, "type", "wireguard"])
+        created = True
+        return True
+    except Exception:
+        return False
+    finally:
+        if created:
+            subprocess.run(["ip", "link", "del", interface], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, check=False)
+
+
 class Broker:
-    def __init__(self):
+    def __init__(self, check_host=True):
+        self.available = host_supported() if check_host else True
         self.active = None
         self.profile = None
         self.ready = False
         self.exit_ip = None
         self.last_test = None
-        self.error = None
+        self.error = None if self.available else "vpn_setup_required"
         self.lock = threading.RLock()
         self.control_lock = threading.RLock()
         self.generation = 0
@@ -427,7 +454,7 @@ class Broker:
         threading.Thread(target=self.watch, daemon=True).start()
 
     def status(self):
-        return {"available": True, "ready": self.ready, "exitIp": self.exit_ip,
+        return {"available": self.available, "ready": self.ready, "exitIp": self.exit_ip,
                 "lastTestAt": self.last_test, "error": self.error,
                 "generation": self.generation}
 
@@ -463,6 +490,8 @@ class Broker:
 
     def dispatch(self, request):
         operation = request.get("operation")
+        if operation in ("test", "activate") and not self.available:
+            raise VpnError("vpn_setup_required")
         if operation == "status":
             with self.lock:
                 return self.status()

@@ -45,7 +45,8 @@ export class VpnSupervisorClient implements VpnSupervisor {
         try {
           const response = z.object({ ok: z.boolean(), result: z.unknown().optional(), error: z.string().optional() }).parse(JSON.parse(data));
           if (!response.ok) return reject(new Error(
-            response.error === "docker_dns_required" ? "docker_dns_required" : "vpn_unavailable",
+            response.error === "docker_dns_required" || response.error === "vpn_setup_required"
+              ? response.error : "vpn_unavailable",
           ));
           resolve(response.result);
         } catch { fail(); }

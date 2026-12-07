@@ -12,6 +12,7 @@ export function registerDownloadNetworkRoutes(
   const errors = new Set([
     "invalid_wireguard_profile", "wireguard_profile_required", "vpn_unavailable",
     "vpn_credentials_unavailable", "download_network_busy", "disable_vpn_first", "docker_dns_required",
+    "vpn_setup_required",
   ]);
   for (const [method, suffix, action] of [
     ["GET", "", () => service.state()],
