@@ -4,6 +4,7 @@ import { buildApp } from "./app.js";
 import { FrameGalleryStore } from "./frame-gallery-store.js";
 import { MediaArchive } from "./archive.js";
 import { loadConfig } from "./config.js";
+import { DownloadNetworkService } from "./download-network.js";
 import { JobStore } from "./db.js";
 import { MediaDownloader } from "./downloader.js";
 import { MediaProcessor } from "./media-processor.js";
@@ -40,17 +41,20 @@ await ensureDemoAccounts(store, config);
 const events = new EventHub();
 const platformConnections = new PlatformConnectionService(store, config);
 const aiProviders = new AiProviderService(store, config);
+const downloadNetwork = new DownloadNetworkService(config, store);
+await downloadNetwork.initialize();
 const review = await prepareAskReviewPreview(store, config, aiProviders);
 const app = buildApp(
   config, store, events, platformConnections, aiProviders, review?.service,
   review ? () => restoreAskReviewSpinner(store, review.userId) : undefined,
+  downloadNetwork,
 );
 const generationClient = aiProviders.routedClient();
 const worker = new JobWorker(
   config,
   {
     store,
-    downloader: new MediaDownloader(config, platformConnections),
+    downloader: new MediaDownloader(config, platformConnections, downloadNetwork),
     processor: new MediaProcessor(undefined, { maxDurationSeconds: config.maxDurationSeconds }),
     transcriber: new Transcriber(
       (userId) => aiProviders.client(userId, "openai").client,
@@ -64,6 +68,7 @@ const worker = new JobWorker(
     notifier: new Notifier(config),
     libraryPublisher: new LibraryPublisher(store, config.vaultDir),
     aiProviders,
+    downloadNetwork,
   },
   app.log,
 );

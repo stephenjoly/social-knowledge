@@ -18,6 +18,7 @@ import type {
   SocialComment,
 } from "./types.js";
 import { CaptureFailure, classifyPlatformFailure } from "./failures.js";
+import { DownloadNetworkPaused, type DownloadNetworkService } from "./download-network.js";
 import type {
   PlatformConnectionService,
   SocialPlatform,
@@ -80,6 +81,7 @@ export class MediaDownloader {
   constructor(
     private readonly config: AppConfig,
     private readonly connections?: PlatformConnectionService,
+    private readonly network?: DownloadNetworkService,
   ) {}
 
   async download(
@@ -92,6 +94,7 @@ export class MediaDownloader {
     await mkdir(workDir, { recursive: true });
 
     const args = [
+      "--ignore-config",
       "--no-playlist",
       "--no-progress",
       "--newline",
@@ -144,13 +147,11 @@ export class MediaDownloader {
       }
 
       try {
-        await execa("yt-dlp", [...args, ...cookieArgs, "--", sourceUrl], {
-          timeout: 15 * 60_000,
-          reject: true,
-        });
+        await this.runDownload([...args, ...cookieArgs, "--", sourceUrl]);
         if (uploadedCookies && ownerUserId && platform)
           this.connections?.markSuccess(ownerUserId, platform);
       } catch (error) {
+        if (error instanceof DownloadNetworkPaused) throw error;
         const failure = this.classifyDownloadError(error);
         const usingInstagramCookies =
           platform === "instagram" && cookieArgs.length > 0;
@@ -184,19 +185,17 @@ export class MediaDownloader {
         await rm(workDir, { recursive: true, force: true });
         await mkdir(workDir, { recursive: true });
         try {
-          await execa(
-            "yt-dlp",
+          await this.runDownload(
             [
               ...args,
-              "--ignore-config",
               "--no-cookies",
               "--no-cookies-from-browser",
               "--",
               sourceUrl,
             ],
-            { timeout: 15 * 60_000, reject: true },
           );
         } catch (anonymousError) {
+          if (anonymousError instanceof DownloadNetworkPaused) throw anonymousError;
           throw this.classifyDownloadError(anonymousError);
         }
       }
@@ -259,6 +258,11 @@ export class MediaDownloader {
     return this.isFacebookUrl(sourceUrl)
       ? this.config.facebookCookiesFile
       : undefined;
+  }
+
+  private async runDownload(args: string[]) {
+    if (this.network) return this.network.run(args);
+    await execa("yt-dlp", args, { timeout: 15 * 60_000, reject: true });
   }
 
   private platformFor(sourceUrl: string): SocialPlatform | null {

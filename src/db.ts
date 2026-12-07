@@ -197,6 +197,15 @@ export class JobStore {
     this.database.pragma("foreign_keys = ON");
     this.migrate();
     this.database.exec(`
+      CREATE TABLE IF NOT EXISTS download_network_settings (
+        id INTEGER PRIMARY KEY CHECK(id=1),
+        enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+        encrypted_profile TEXT,
+        updated_at TEXT,
+        updated_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        last_test_at TEXT,
+        last_test_ip TEXT
+      );
       CREATE TABLE IF NOT EXISTS reprocess_runs (
         id TEXT PRIMARY KEY,
         owner_user_id TEXT NOT NULL REFERENCES users(id),

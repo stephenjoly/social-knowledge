@@ -20,6 +20,7 @@ import type { LibraryPublisher } from "./library-publisher.js";
 import type { AiProviderService } from "./ai-providers.js";
 import { safeVideoProgressMessage } from "./activity.js";
 import type { JobStatus } from "./types.js";
+import { DownloadNetworkPaused, type DownloadNetworkService } from "./download-network.js";
 
 export function videoMimeType(videoPath: string) {
   switch (path.extname(videoPath).toLowerCase()) {
@@ -50,6 +51,7 @@ interface WorkerServices {
   notifier: Notifier;
   libraryPublisher: LibraryPublisher;
   aiProviders: AiProviderService;
+  downloadNetwork?: DownloadNetworkService;
 }
 
 export class JobWorker {
@@ -100,6 +102,10 @@ export class JobWorker {
         );
       if (this.preferReprocess && (await reprocess())) {
         this.preferReprocess = false;
+        return;
+      }
+      if (this.services.downloadNetwork && !(await this.services.downloadNetwork.canDownload())) {
+        await reprocess();
         return;
       }
       const job = this.services.store.claimNext();
@@ -328,6 +334,12 @@ export class JobWorker {
           .catch((error) => log.warn({ err: error }, "notification failed"));
         log.info({ resultNotePath }, "job complete");
       } catch (error) {
+        if (error instanceof DownloadNetworkPaused && this.services.downloadNetwork) {
+          await this.services.downloadNetwork.deferDownload(job.id);
+          this.services.events.publish("job", { id: job.id, status: "queued" });
+          log.info("download waiting for protected network");
+          return;
+        }
         const stage = this.services.store.get(job.id)?.status;
         const failure = normalizeFailure(error, stage ?? undefined);
         this.services.store.fail(job.id, failure, this.config.maxAttempts);
