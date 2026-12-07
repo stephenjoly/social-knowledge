@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { ChevronLeft, ChevronRight, ImageOff, Play, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ImageOff, Info, Play, X } from "lucide-react";
 import type {
   FrameGalleryResponse,
   FrameSelectionReason,
@@ -208,6 +208,8 @@ export function FramesPane({
   >(null);
   const [focusIndex, setFocusIndex] = useState(0);
   const [viewer, setViewer] = useState<number | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoRef = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const galleryId = useRef<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -373,6 +375,22 @@ export function FramesPane({
       [index]?.focus();
   }
 
+  useEffect(() => {
+    if (!infoOpen) return;
+    const onDown = (event: PointerEvent) => {
+      if (!infoRef.current?.contains(event.target as Node)) setInfoOpen(false);
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setInfoOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [infoOpen]);
+
   if (!active && !current && !missing) return null;
 
   if (missing)
@@ -420,48 +438,70 @@ export function FramesPane({
 
   return (
     <div className="cf" data-testid="frames-pane">
-      <section className="cf-head" aria-label="Frame selection summary">
-        <p className="cf-counts" data-testid="frames-summary">
-          <b>{meta.sampledFrameCount}</b> frames sampled every{" "}
-          {interval(meta.framesPerSecond)} ·{" "}
-          <b>{meta.retainedFrameCount}</b> retained
-          {skipped > 0 && (
-            <>
-              {" "}
-              · <b>{skipped}</b> skipped
-            </>
-          )}
-        </p>
-        <p className="cf-help">
-          {meta.coverage === "curated" || meta.coverage === "curated_overview"
-            ? "Sampled frames are taken at a fixed interval, then narrowed to the key frames that support distinct insights in the note."
-            : "Sampled frames are taken at a fixed interval, not every frame encoded in the video. Similar consecutive frames are skipped before analysis."}
-        </p>
-        <p className="cf-help" data-testid="frames-coverage">
-          {coverageText(meta)}
-          {hasSummary &&
-            " Summary frame marks the frame chosen to represent an item in this note."}
-        </p>
-      </section>
-      <div className="cf-filters" role="group" aria-label="Show frames">
-        {views.map((item) => (
+      <div className="cf-bar">
+        <div className="cf-filters" role="group" aria-label="Show frames">
+          {views.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              aria-pressed={view === item.id}
+              data-testid={`frames-view-${item.id}`}
+              onClick={() => chooseView(item.id)}
+            >
+              {item.label}{" "}
+              <small>
+                (
+                {item.id === "retained"
+                  ? meta.retainedFrameCount
+                  : meta.sampledFrameCount}
+                )
+              </small>
+            </button>
+          ))}
+        </div>
+        <div
+          ref={infoRef}
+          className={cx("cf-info", infoOpen && "is-open")}
+        >
           <button
             type="button"
-            key={item.id}
-            aria-pressed={view === item.id}
-            data-testid={`frames-view-${item.id}`}
-            onClick={() => chooseView(item.id)}
+            className="cf-info-btn"
+            aria-label="Frame selection details"
+            aria-expanded={infoOpen}
+            aria-describedby="cf-info-tip"
+            onClick={() => setInfoOpen((open) => !open)}
           >
-            {item.label}{" "}
-            <small>
-              (
-              {item.id === "retained"
-                ? meta.retainedFrameCount
-                : meta.sampledFrameCount}
-              )
-            </small>
+            <Info size={15} aria-hidden="true" />
           </button>
-        ))}
+          <div
+            id="cf-info-tip"
+            role="tooltip"
+            className="cf-info-tip"
+            aria-label="Frame selection summary"
+          >
+            <p className="cf-counts" data-testid="frames-summary">
+              <b>{meta.sampledFrameCount}</b> frames sampled every{" "}
+              {interval(meta.framesPerSecond)} ·{" "}
+              <b>{meta.retainedFrameCount}</b> retained
+              {skipped > 0 && (
+                <>
+                  {" "}
+                  · <b>{skipped}</b> skipped
+                </>
+              )}
+            </p>
+            <p className="cf-help">
+              {meta.coverage === "curated" || meta.coverage === "curated_overview"
+                ? "Sampled frames are taken at a fixed interval, then narrowed to the key frames that support distinct insights in the note."
+                : "Sampled frames are taken at a fixed interval, not every frame encoded in the video. Similar consecutive frames are skipped before analysis."}
+            </p>
+            <p className="cf-help" data-testid="frames-coverage">
+              {coverageText(meta)}
+              {hasSummary &&
+                " Summary frame marks the frame chosen to represent an item in this note."}
+            </p>
+          </div>
+        </div>
       </div>
       {current?.status === "loading" ? (
         <p className="cf-state" role="status" aria-busy="true">

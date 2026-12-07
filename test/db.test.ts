@@ -739,4 +739,68 @@ describe("JobStore", () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  it("handles hyphenated, punctuated, and takeaway-only inbox searches without FTS5 syntax errors", () => {
+    const directory = mkdtempSync(join(tmpdir(), "social-knowledge-fts-"));
+    const store = new JobStore(join(directory, "db.sqlite3"));
+    try {
+      const owner = store.createUser("fts-owner", "hash", "admin");
+      const { job } = store.createOrGet({
+        ownerUserId: owner.id,
+        sourceUrl: "https://www.instagram.com/reel/clean-fragrances/",
+        normalizedUrl: "https://www.instagram.com/reel/clean-fragrances/",
+        sourceHash: "hash-clean-fragrances",
+      });
+      store.createCapture({
+        job,
+        platform: "instagram",
+        sourceType: "video",
+        sourceId: "clean-fragrances",
+        title: "7 Clean-Smelling Fragrances, from Musk Therapy to L’Immensité",
+        creator: "creator",
+        creatorUrl: null,
+        description: null,
+        transcript: "Short transcript",
+        sourceLanguage: "en",
+        translatedTranscript: null,
+        translationLanguage: null,
+        comments: [],
+        analysis: {
+          title: "7 Clean-Smelling Fragrances, from Musk Therapy to L’Immensité",
+          synopsis: "Seven clean fragrance recommendations.",
+          whyUseful: null,
+          takeaways: [
+            "Prada L’Homme — powdery hand soap.",
+            "Byredo Mojave Ghost Absolu — soft floral.",
+          ],
+          topics: ["fragrance"],
+          entities: [],
+          recommendations: [],
+          claimsNeedingVerification: [],
+          evidence: [],
+          classification: {
+            primaryDomain: "Shopping & Products",
+            country: null,
+            city: null,
+            subcategory: "Beauty",
+            secondaryTopics: ["fragrance"],
+            confidence: 0.9,
+          },
+        },
+        publishedAt: null,
+        durationSeconds: 74,
+        notePath: `Social Knowledge/Users/${owner.id}/Captures/instagram-clean-fragrances.md`,
+        assets: [],
+      });
+
+      expect(store.listCaptures({ userId: owner.id, search: "7 Clean-Smelling", limit: 10 }).captures).toHaveLength(1);
+      expect(store.listCaptures({ userId: owner.id, search: "L'Immensité", limit: 10 }).captures).toHaveLength(1);
+      expect(store.listCaptures({ userId: owner.id, search: "Missing: Clean-Smelling", limit: 10 }).captures).toHaveLength(0);
+      expect(store.listCaptures({ userId: owner.id, search: "Mojave Ghost", limit: 10 }).captures).toHaveLength(1);
+      expect(store.listCaptures({ userId: owner.id, search: "--- ::: ()", limit: 10 }).captures).toHaveLength(0);
+    } finally {
+      store.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });
