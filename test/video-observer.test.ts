@@ -480,4 +480,79 @@ describe("holistic Stage-2a triage", () => {
       expect(result.frameCuration?.droppedFrames.find(d => d.timestampSeconds === 3)?.coveredByTimestampSeconds).toBe(2);
     } finally { await rm(directory, { recursive: true, force: true }); }
   });
+
+  it("caps more than 40 observed items across batches cleanly with a coverage warning instead of failing", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "video-item-cap-"));
+    try {
+      const file = path.join(directory, "frame.jpg");
+      await writeFile(file, "frame-bytes");
+      let batchCalls = 0;
+      const create = vi.fn().mockImplementation(async (request: {
+        text?: { format?: { name?: string } };
+        input?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
+      }) => {
+        const schemaName = request.text?.format?.name;
+        if (schemaName === "video_triage") {
+          return {
+            output_text: JSON.stringify({
+              reelType: "visual_list",
+              selectedFrames: Array.from({ length: 30 }, (_, idx) => ({
+                frameId: `frame-${idx}`,
+                timestampSeconds: idx,
+                why: `Bottle ${idx}`,
+                coversStartSeconds: idx,
+                coversEndSeconds: idx,
+              })),
+            }),
+          };
+        }
+        if (schemaName === "video_observation") {
+          batchCalls += 1;
+          const start = batchCalls === 1 ? 0 : 24;
+          const count = batchCalls === 1 ? 24 : 20;
+          return {
+            output_text: JSON.stringify({
+              items: Array.from({ length: count }, (_, idx) => {
+                const frameIdx = start + (idx % (batchCalls === 1 ? 24 : 6));
+                return {
+                  id: `b${batchCalls}-${idx}`,
+                  name: `Bottle ${batchCalls}-${idx + 1}`,
+                  function: `Distinct perfume ${batchCalls}-${idx + 1}`,
+                  actions: [],
+                  visibleText: [],
+                  supportingFrames: [{ frameId: `frame-${frameIdx}`, timestampSeconds: frameIdx }],
+                  representativeFrame: { frameId: `frame-${frameIdx}`, timestampSeconds: frameIdx },
+                  uncertainties: [],
+                  resourceIntent: "none",
+                  resourceEvidence: "",
+                };
+              }),
+              transcriptRelevance: { kind: "unrelated", explanation: "Music only" },
+              limitations: [],
+            }),
+          };
+        }
+        const textParts = (request.input?.[0]?.content ?? [])
+          .filter((p: { type?: string }) => p.type === "input_text")
+          .map((p: { text?: string }) => p.text ?? "");
+        const match = /FRAME_ID=(\S+) TIMESTAMP_SECONDS=([0-9.]+)/.exec(textParts.join("\n"));
+        const frameId = match?.[1] ?? "frame-0";
+        const timestampSeconds = Number(match?.[2] ?? 0);
+        return {
+          output_text: JSON.stringify({
+            supportingFrames: [{ frameId, timestampSeconds }],
+            representativeFrame: { frameId, timestampSeconds },
+            resourceIntent: "none",
+            resourceEvidence: "",
+          }),
+        };
+      });
+      const observer = new VideoObserver(() => ({ responses: { create } }) as unknown as OpenAI, "vision", {
+        audioObserver: { observe: async () => audio },
+      });
+      const result = await observer.observe(media(file, 30), "Song lyrics");
+      expect(result.items).toHaveLength(40);
+      expect(result.limitations.join(" ")).toContain("4 additional observed visual items were omitted");
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
 });
