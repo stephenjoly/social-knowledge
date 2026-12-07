@@ -497,7 +497,13 @@ export class VideoObserver implements VisualObserver {
 
     // A second, item-specific visual pass corrects ordinal/reference drift rather than
     // merely checking that invented references happen to exist in the supplied set.
-    if (items.length > 40) throw new Error("Video representative verification item limit exceeded");
+    if (items.length > 40) {
+      const omitted = items.length - 40;
+      items.splice(40);
+      aggregationWarnings.push(
+        `${omitted} additional observed visual items were omitted to fit the 40-item verification budget.`,
+      );
+    }
     const verificationDeadline = Date.now() + 180_000;
 
     // Prepare candidate payloads sequentially so totalBytes enforcement stays deterministic,
