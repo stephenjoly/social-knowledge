@@ -1,6 +1,6 @@
 # Optional administrator-managed WireGuard downloads
 
-Status: implementation and local verification complete; GitHub publication awaiting approval
+Status: implemented and tested in an isolated Dokploy preview; draft PR awaits review
 Owner: Codex / Stephen
 Started: 2026-12-07
 
@@ -53,12 +53,15 @@ workspace contains unrelated capture-video work and an active reviewer.
 - [x] Integrate queue recovery and administrator settings.
 - [x] Complete focused security, browser, full-check and Linux integration verification.
 - [x] Provide a loopback synthetic preview, review instructions and durable documentation.
-- [ ] Publish the feature branch, tracking issue and draft PR after publication approval.
+- [x] Publish the approved feature branch, [issue #105](https://github.com/stephenjoly/social-knowledge/issues/105) and [draft PR #107](https://github.com/stephenjoly/social-knowledge/pull/107).
+- [x] Verify an explicitly authorized provider profile and media download in an isolated Dokploy preview.
+- [ ] Complete human review and staged promotion; production rollout requires authorization.
 
 ## Decisions
 
 - 2026-12-07: V1 uses Linux Docker with kernel WireGuard; unsupported hosts cannot
-  enable protection. No privileged mode, host networking, Docker socket, or real keys.
+  enable protection. No privileged mode, host networking, Docker socket, or real
+  keys in automated fixtures.
 - 2026-12-07: All profile values are data, never wg-quick scripts or shell commands.
 - 2026-12-07: A lifetime pipe ties a namespace to the supervisor process.
   Linux parent-death signals follow the creating thread; RPC handler threads are
@@ -72,6 +75,11 @@ workspace contains unrelated capture-video work and an active reviewer.
 - 2026-12-07: Replace separate manual fields with a complete-configuration paste
   area at Stephen's request. Both entry methods use the same parser and redacted
   review; edits invalidate review, and successful saves clear the draft.
+- 2026-12-07: Keep saved-video retries eligible while VPN protection blocks new
+  downloads. A missing saved file falls back to the protected download gate.
+- 2026-12-07: Stephen explicitly authorized GitHub publication and use of the
+  saved provider profile only in an isolated Dokploy preview. Live credentials
+  remain outside source, automated fixtures, published reports and screenshots.
 
 ## Verification
 
@@ -128,19 +136,45 @@ See [the review guide](../../guide/vpn-review.md) for demo accounts, sample uplo
 screen states and outage controls. Screenshots and a concise verification receipt
 are retained locally under the ignored artifacts/vpn-review directory.
 
-No production deployment or real-provider profile connection was performed.
-Disposable Docker containers/networks were removed by the harness; no durable
-homelab service or host configuration changed, so no wiki update was needed.
+### Live Dokploy acceptance
 
-Automatic approval review rejected creating the GitHub tracking issue because
-coding/validation authorization was not accepted as authorization to publish
-implementation details. No issue, PR, or branch publication was performed.
-All implementation checkpoints are local and ready for publication approval.
-An attempted repeat of the Linux checks after the staging merge was also rejected
-because the reviewer required explicit authorization to transfer the private
-source archive to vm-dev (10.97.111.23). No transfer or rerun occurred after that
-rejection. The earlier Linux proof and final merged-source local/browser results
-remain the available evidence; repeating that source transfer needs approval.
+Executable revision: d9c6edfd5b27907c426d0c604a70c84c5592ff6e, including the
+current staging saved-video integration. Full checks passed 68 files / 766
+TypeScript tests and 7 Python tests. GitHub CI passed for the same revision.
+
+Dokploy created the native [PR107 preview](https://preview-social-knowledge-staging-y3qjds-jlah1d.staging.stephenjoly.net/app?settings=network).
+Only that preview received optional VPN startup permissions, a read-only root,
+no-new-privileges, dedicated data/vault/media volumes and private test accounts.
+The parent staging and production Applications were not changed.
+
+- The real HTTPS upload/paste parser, activation and status APIs connected an
+  explicitly authorized provider profile. The exit differed from ordinary egress;
+  responses excluded private keys and member requests returned 403.
+- Actual yt-dlp, running as UID 1000 inside the live WireGuard-only namespace,
+  downloaded the public W3C Sintel trailer: 4,372,373 bytes / 52.209 seconds.
+  FFprobe verified the downloaded MP4. This control download does not certify
+  Facebook/Instagram authentication or extraction for arbitrary posts.
+- A temporary endpoint block inside only the preview container simulated an
+  outage. A synthetic job stayed queued with zero attempts, protection remained
+  required and the dashboard stayed healthy. Removing the block restored VPN
+  readiness automatically. The test job and block were removed.
+- Chromium desktop/mobile checks ran on Dokploy with sessions kept on that host.
+  They verified the real connected state, empty saved-key paste area and member
+  UI/API denial. The disposable browser container was removed after the run.
+
+Dokploy v0.30.8's native Application API has no per-preview capability setting.
+The VPN test uses a scoped Swarm override of this native preview only. A native
+rebuild can replace that override; restore the saved private preview spec with
+the newly built image before testing again. Never apply it to the parent
+Application. Close the PR through Dokploy for normal preview lifecycle cleanup;
+remove only this task's dedicated volumes after removing the test profile.
+
+Remove the provider profile and private operator sessions after acceptance,
+leaving a fresh setup for the owner's own preview account. Secrets and session
+tokens must not be copied into public review artifacts. The local synthetic
+review is separate from this real runtime and cannot attest to a provider tunnel.
+No production deployment or durable homelab configuration change was made, so a
+wiki update was unnecessary. Production rollout remains outside this task.
 
 ## Risks and recovery
 
