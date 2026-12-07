@@ -1,6 +1,6 @@
 # Reprocess recovery and AI prerequisite fixes
 
-Status: completed (local implementation; release not authorized)
+Status: completed
 Owner: Foreman with backend and UI Workers
 Started: 2026-12-06
 Completed: 2026-12-07
@@ -19,7 +19,7 @@ User approved final state/byte guards, OS-managed per-manifest SQLite locks, fiv
 - Regression, migration/isolation, full repository and affected desktop/mobile browser checks pass, with baseline failures reported separately.
 
 ## Approach
-Shared contract /tmp/reprocess-fix-brief.md. Backend owns src and backend tests; UI owns web; foreman owns acceptance, synthetic fixture wiring, docs and integration. Retry eligibility is an additive private SQLite column. Lock files use a dedicated database connection, leaving the archive database available during slow work.
+Backend owns src and backend tests; UI owns web; foreman owns acceptance, synthetic fixture wiring, docs and integration. Retry eligibility is an additive private SQLite column. Lock files use a dedicated database connection, leaving the archive database available during slow work.
 
 ## Progress
 - [x] Plan approved and ownership/contract written
@@ -28,7 +28,7 @@ Shared contract /tmp/reprocess-fix-brief.md. Backend owns src and backend tests;
 - [x] Full checks, final review and local checkpoints complete
 
 ## Decisions
-- Work remains in the current feature worktree and local commits. No push, public preview, PR or deployment is authorized.
+- 2026-12-07: Verified locally before the owner authorized dropping the retired static prototype and opening a clean feature PR targeting `staging`. Production rollout remains gated on staging QA, an online backup, and an approved release PR.
 - Legacy ambiguous lock contents are preserved for operator inspection; no ownership is inferred from a reused PID.
 
 ## Verification
@@ -43,8 +43,8 @@ Keep credentials, filesystem paths and raw provider errors out of APIs and logs.
 - Real FFmpeg/HTTP/database/worker acceptance preserved the capture ID, original video digest, transcript, media assets and manual filing while publishing new analysis and frames. Synthetic credentials are locally encrypted and provider transports blocked; this is not a live-model accuracy evaluation.
 - Runner-level child SIGKILL recovery completes without repeating analysis or replacing an already matching note (inode and timestamps unchanged). Legacy ambiguous locks remain intact; simulated operator correction permits recovery. Retry timing, event deduplication, queued-owner progress, credentials, migration and late-edit regressions pass.
 - Final read-only review found no introduced P1/P2 defects. Runtime files were frozen before review; the subsequent two runner-level additions changed tests only.
-- Local evidence logs: `/tmp/reprocess-fixes-evidence/`; screenshots: `artifacts/reprocess-fixes/`; review: `/tmp/reprocess-fix-final-review.md`. Five geometry failures reproduced on staging are recorded separately in `docs/tech-debt.md` and were not weakened or included in this patch.
-- All changes are local. Nothing was pushed, publicly hosted or deployed. Production state and credentials were not accessed.
+- Local verification logs and screenshots were captured during pre-PR review. Five geometry failures reproduced on staging are recorded separately in `docs/tech-debt.md` and were not weakened or included in this patch.
+- Production state and credentials were not accessed during implementation or verification.
 
 ## Local review
 Review URL: http://127.0.0.1:4187/app on the workspace host only. It has disposable synthetic data and no external provider transport. Use the existing synthetic review account; no real account or archive is involved. Recreate it with `npm run build` and `npx tsx scripts/reprocess-review-server.ts` with FFmpeg/ffprobe on PATH.

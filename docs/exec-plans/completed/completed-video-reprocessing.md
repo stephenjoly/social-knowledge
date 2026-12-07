@@ -1,6 +1,6 @@
 # Completed-video reprocessing
 
-Status: completed (local implementation; release not authorized)
+Status: completed
 Owner: Foreman with backend and UI workers
 Started: 2026-12-05
 
@@ -18,7 +18,7 @@ Single completed-video reprocessing, durable owner-scoped runs, shared worker sc
 - Approved desktop/mobile flow works through real local API, database, worker and frame extraction with synthetic media and deterministic AI.
 
 ## Approach
-Backend worker owns src and backend tests; UI worker owns web; foreman owns fixtures, browser tests, documentation and integration. Shared API contract is in /tmp/video-reprocess-implementation-brief.md during implementation. Additive run/event tables; original capture job remains complete. Current provider selections are snapshotted per run.
+Backend worker owns src and backend tests; UI worker owns web; foreman owns fixtures, browser tests, documentation and integration. Additive run/event tables; original capture job remains complete. Current provider selections are snapshotted per run.
 
 ## Progress
 - [x] Design and plan approved
@@ -28,8 +28,9 @@ Backend worker owns src and backend tests; UI worker owns web; foreman owns fixt
 - [x] Final checks, local checkpoint and handoff
 
 ## Decisions
-- 2026-12-05: Local-only implementation and synthetic review. User forbids publishing new branches, PRs and external previews. This overrides repository default push workflow.
+- 2026-12-05: Local-only implementation and synthetic review during development.
 - 2026-12-05: Prior demo-only takedown is authorized separately; repository remains public by user choice. Historical commit exposure must be reported honestly.
+- 2026-12-07: Owner authorized dropping the static prototype and opening a clean feature PR targeting `staging`.
 
 ## Verification
 Focused ownership/migration/recovery tests; npm run check; Chromium desktop1280x800 and mobile390x844; a saved synthetic video through real FFmpeg and durable reanalysis, with model boundary mocked and clearly reported.
