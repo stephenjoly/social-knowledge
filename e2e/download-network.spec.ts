@@ -1,0 +1,92 @@
+import { test, expect } from "@playwright/test";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { buildApp } from "../src/app.js";
+import { JobStore } from "../src/db.js";
+import { EventHub } from "../src/events.js";
+import { AuthService, SESSION_COOKIE } from "../src/auth.js";
+import { DownloadNetworkService } from "../src/download-network.js";
+import { testConfig } from "../test/helpers.js";
+import { ReviewVpnSupervisor, reviewVpnFile, reviewVpnProfile } from "../scripts/vpn-review-fixture.js";
+
+const port = 4197;
+const origin = "http://127.0.0.1:" + port;
+const screenshots = path.resolve("artifacts/vpn-review");
+let root: string;
+let store: JobStore;
+let app: ReturnType<typeof buildApp>;
+let adminSession: string;
+let memberSession: string;
+const supervisor = new ReviewVpnSupervisor();
+
+test.beforeAll(async () => {
+  root = await mkdtemp(path.join(os.tmpdir(), "vpn-browser-"));
+  const config = testConfig(root);
+  config.appUrl = origin;
+  await mkdir(config.dataDir, { recursive: true });
+  await mkdir(screenshots, { recursive: true });
+  store = new JobStore(config.databasePath);
+  const admin = store.createInitialUser("vpn-browser-admin", "hash")!;
+  const member = store.createUser("vpn-browser-member", "hash", "member");
+  const auth = new AuthService(store, config);
+  adminSession = auth.issueSession(admin)!.token;
+  memberSession = auth.issueSession(member)!.token;
+  const service = new DownloadNetworkService(config, store, supervisor);
+  app = buildApp(config, store, new EventHub(), undefined, undefined, undefined, undefined, service);
+  await app.listen({ host: "127.0.0.1", port });
+});
+test.afterAll(async () => {
+  await app.close(); store.close(); await rm(root, { recursive: true, force: true });
+});
+
+test("admin upload/manual setup, outage, recovery, disable and member isolation", async ({ page, browser }) => {
+  await page.context().addCookies([{ name: SESSION_COOKIE, value: adminSession, url: origin }]);
+  await page.goto(origin + "/app?settings=network");
+  await expect(page.getByRole("heading", { name: "Download networking", exact: true })).toBeVisible();
+  await expect(page.getByText("VPN disabled", { exact: true })).toBeVisible();
+  await page.screenshot({ path: path.join(screenshots, "01-disabled-desktop.png") });
+  await page.getByLabel("WireGuard configuration file").setInputFiles({
+    name: "synthetic-wireguard.conf", mimeType: "text/plain", buffer: Buffer.from(reviewVpnFile),
+  });
+  await expect(page.getByRole("definition").filter({ hasText: reviewVpnProfile.endpoint })).toBeVisible();
+  await page.getByRole("button", { name: "Test connection", exact: true }).click();
+  await expect(page.getByText(/Connection test passed/)).toBeVisible();
+  await page.getByRole("button", { name: "Test & enable", exact: true }).click();
+  await expect(page.getByText("Downloads protected", { exact: true })).toBeVisible();
+  await expect(page.getByText("198.51.100.42", { exact: true })).toBeVisible();
+  expect(await page.locator("body").innerText()).not.toContain(reviewVpnProfile.privateKey);
+  await page.screenshot({ path: path.join(screenshots, "02-connected-desktop.png") });
+  supervisor.runtime.ready = false;
+  await expect(page.getByText("Downloads paused", { exact: true })).toBeVisible({ timeout: 10000 });
+  await page.screenshot({ path: path.join(screenshots, "03-waiting-desktop.png") });
+  supervisor.runtime.ready = true;
+  await expect(page.getByText("Downloads protected", { exact: true })).toBeVisible({ timeout: 10000 });
+  const memberContext = await browser.newContext();
+  await memberContext.addCookies([{ name: SESSION_COOKIE, value: memberSession, url: origin }]);
+  const member = await memberContext.newPage();
+  await member.goto(origin + "/app?settings=network");
+  await expect(member.getByRole("heading", { name: "My account", exact: true })).toBeVisible();
+  await expect(member.getByRole("button", { name: "Download networking", exact: true })).toHaveCount(0);
+  const denied = await memberContext.request.get(origin + "/api/v1/admin/download-network");
+  expect(denied.status()).toBe(403);
+  await memberContext.close();
+  await page.getByLabel("I understand downloads will use the normal connection.").check();
+  await page.getByRole("button", { name: "Disable VPN", exact: true }).click();
+  await expect(page.getByText("VPN disabled", { exact: true })).toBeVisible();
+  await page.getByLabel("Enter manually", { exact: true }).check();
+  await page.getByLabel("Private key", { exact: true }).fill(reviewVpnProfile.privateKey);
+  await page.getByLabel("Peer public key", { exact: true }).fill(reviewVpnProfile.publicKey);
+  await page.getByLabel("Endpoint (host:port)", { exact: true }).fill(reviewVpnProfile.endpoint);
+  await page.getByLabel("Interface addresses (comma-separated CIDRs)").fill(reviewVpnProfile.addresses.join(", "));
+  await page.getByLabel("VPN DNS servers (comma-separated IPs)").fill(reviewVpnProfile.dns.join(", "));
+  await page.getByRole("button", { name: "Test & enable", exact: true }).click();
+  await expect(page.getByText("Downloads protected", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: path.join(screenshots, "04-connected-mobile.png") });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  supervisor.runtime.available = false;
+  await expect(page.getByText(/VPN setup is required on the server/)).toBeVisible({ timeout: 10000 });
+  await expect(page.getByRole("button", { name: "Test & enable", exact: true })).toBeDisabled();
+});

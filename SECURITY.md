@@ -1,5 +1,29 @@
 # Security
 
+## Optional download VPN boundary
+
+The VPN-enabled startup mode uses a privileged network supervisor with a private
+Unix socket and fixed validated operations. Kernel WireGuard's encrypted transport
+stays in the ordinary container namespace; protected download processes receive a
+namespace with only loopback and WireGuard. DNS forwarding occurs inside that
+namespace. The application and downloader run without effective capabilities.
+The optional namespace-administration capability SYS_ADMIN is broad; this changes
+the container's trust boundary and is never enabled by ordinary startup.
+
+Only browser-session administrators may manage this instance-wide configuration.
+The profile importer rejects hooks, additional peers, arbitrary commands, custom
+routing and split tunnels. The supervisor independently validates profile fields
+and the fixed yt-dlp argument grammar. It never invokes a shell or wg-quick.
+Downloads receive no application environment credentials. WireGuard private and
+preshared keys are authenticated-encrypted at rest with a separate key-derivation
+context; plaintext is never returned after saving or included in portable exports.
+
+An enabled requirement survives unavailable credentials, missing helpers and
+restarts. A VPN outage blocks downloads rather than permitting direct networking.
+Do not roll back such an installation to older binaries that ignore this setting;
+use a VPN-capable rollback image or explicitly stop downloads first. VPN egress
+does not change platform account identity supplied by saved social cookies.
+
 ## Reporting a vulnerability
 
 Please do not open a public issue for a suspected vulnerability. Report it privately through GitHub's **Security → Report a vulnerability** flow after the repository is published.

@@ -274,7 +274,7 @@ export type AiTestState = {
   status: "idle" | "pending" | "stale" | "complete";
 };
 export type SettingsTopic =
-  "overview" | "ai" | "connections" | "api" | "data" | "account" | "people" | "all";
+  "overview" | "ai" | "connections" | "api" | "data" | "account" | "people" | "network" | "all";
 
 export type AppTab = "inbox" | "library" | "ask" | "activity" | "capture" | "settings";
 export type InvitationDetails = {

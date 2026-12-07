@@ -14,6 +14,77 @@ For a remote deployment, set `BIND_ADDRESS`, `APP_URL`, and `TRUSTED_PROXIES` ex
 
 Keep `APP_URL` at the origin, without an `/app` suffix. `BIND_ADDRESS` is the Compose host binding; `HOST` is the server listen address inside the container. The checked-in Compose binds `127.0.0.1` by default. `/health` is anonymous; `/login` handles sign-in and `/app` is private.
 
+## Download VPN
+
+WireGuard protection is optional and managed by administrators under **Settings →
+Administration → Download networking**. It affects downloads for the whole
+instance, not individual accounts. Browsing, AI requests, and notifications retain
+the normal connection.
+
+On a Linux Docker host with kernel WireGuard support, use the optional startup
+configuration:
+
+~~~bash
+docker compose -f compose.yaml -f compose.vpn.yaml up -d --build
+~~~
+
+This still runs one application container. The override starts a network
+supervisor as root with namespace/network administration, UID/GID switching,
+local DNS binding, and process cancellation permissions. In particular,
+**SYS_ADMIN is a broad capability**. The application and download processes run
+as the ordinary unprivileged application user with no effective capabilities.
+Ordinary startup retains its existing dropped capabilities. Fully privileged
+mode, host networking and Docker socket access are unnecessary.
+
+Use the Compose-created Docker network, which supplies a loopback DNS stub.
+Rootless Docker, native non-container startup, hosts without kernel WireGuard,
+and non-loopback container DNS are not supported for VPN activation in this
+version. The settings screen explains when setup is missing.
+
+Upload a provider's single-peer WireGuard configuration file, review the imported
+endpoint, interface addresses, DNS and routes, then select **Test & enable**.
+Manual entry supports the same fields, optional preshared key, keepalive and MTU.
+Use full-tunnel routes: IPv4 requires 0.0.0.0/0; IPv6 requires both an interface
+address and ::/0. Without IPv6 routing the isolated downloader cannot use IPv6.
+Script hooks, extra peers and split-tunnel/custom routing are rejected.
+
+The importer treats the file as data; it never runs wg-quick or uploaded scripts.
+Private keys are encrypted with a separate context derived from the stable
+PLATFORM_CREDENTIALS_KEY (falling back to API_TOKEN). Preserve this encryption
+key with installation backups. Saved secrets are never returned by the API or
+included in portable archive exports. Replacing the key without restoring the
+original makes the saved profile unusable and leaves enabled downloads blocked.
+
+**Test connection** checks a candidate without changing saved settings. **Test &
+enable** enables the protection requirement; if activation fails, downloads wait
+rather than using the normal connection. An unsuccessful replacement test keeps
+the working profile. Testing a replacement briefly pauses protected downloads to
+avoid using the same WireGuard peer identity in simultaneous tunnels; the prior
+profile is restored after testing and interrupted attempts are refunded.
+Disabling protection requires explicit acknowledgement that
+downloads will use the normal connection.
+
+The supervisor places yt-dlp and its children in a network namespace with only
+loopback and WireGuard. Download DNS is served inside that namespace and forwarded
+to the profile's VPN DNS. The encrypted VPN transport and any VPN-endpoint hostname
+lookup use the ordinary namespace; source-platform DNS and content do not.
+Connectivity checks use the fixed IP-discovery endpoint api.ipify.org; their
+result is a recent reachability check, not proof that a platform will accept a
+download. The namespace provides the no-fallback boundary.
+
+During outages, downloads stay queued and interrupted download attempts are
+refunded. Other processing and reanalysis can continue. The supervisor periodically
+checks the connection; the worker retries unavailable activation at bounded
+intervals. Restarting the application restores saved protection before queue
+processing. A missing supervisor does not disable a saved protection requirement.
+
+For recovery, check the container startup mode, kernel support, profile endpoint,
+keys and VPN DNS, then test the connection or replace the profile. **Do not roll
+back an enabled installation to a pre-VPN application binary:** older binaries
+ignore this setting and could download directly. Keep downloads stopped until a
+VPN-capable image is restored, or explicitly disable protection before accepting
+direct networking. Configuration and data migrations are additive.
+
 ## Credential encryption
 
 Provider credentials use versioned AES-256-GCM encryption. Set `AI_CREDENTIALS_KEY` to a stable random value of at least 32 characters. To rotate it, set the new value and temporarily list old values, comma-separated, in `AI_CREDENTIALS_PREVIOUS_KEYS` until users replace their stored credentials. Existing deployments fall back to `PLATFORM_CREDENTIALS_KEY`, then `API_TOKEN`.

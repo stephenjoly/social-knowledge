@@ -83,6 +83,7 @@ const settingsTopicValues: SettingsTopic[] = [
   "data",
   "account",
   "people",
+  "network",
   "all",
 ];
 
