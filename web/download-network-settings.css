@@ -1,5 +1,4 @@
-.vpn-form,
-.vpn-fields {
+.vpn-form {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -42,13 +41,6 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.vpn-advanced summary {
-  cursor: pointer;
-  color: var(--ink-soft);
-}
-.vpn-advanced[open] summary {
-  margin-bottom: 16px;
-}
 .vpn-setup {
   overflow-wrap: anywhere;
 }
@@ -72,7 +64,27 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.vpn-contents {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  line-height: 1.5;
+  resize: vertical;
+}
+.vpn-contents:disabled {
+  opacity: 0.5;
+}
 @media (max-width: 480px) {
+  .vpn-contents {
+    font-size: var(--text-body);
+  }
   .vpn-review div {
     grid-template-columns: 1fr;
     gap: 2px;

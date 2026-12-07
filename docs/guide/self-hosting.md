@@ -43,7 +43,9 @@ version. The settings screen explains when setup is missing.
 
 Upload a provider's single-peer WireGuard configuration file, review the imported
 endpoint, interface addresses, DNS and routes, then select **Test & enable**.
-Manual entry supports the same fields, optional preshared key, keepalive and MTU.
+Alternatively, choose **Paste configuration**, paste the complete file contents,
+and select **Review configuration** before testing and enabling. Upload and paste
+support the same fields, including optional preshared key, keepalive and MTU.
 Use full-tunnel routes: IPv4 requires 0.0.0.0/0; IPv6 requires both an interface
 address and ::/0. Without IPv6 routing the isolated downloader cannot use IPv6.
 Script hooks, extra peers and split-tunnel/custom routing are rejected.

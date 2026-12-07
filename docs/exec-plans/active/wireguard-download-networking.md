@@ -7,8 +7,8 @@ Started: 2026-12-07
 ## Context
 
 Stephen approved one application container with optional, instance-wide WireGuard
-download protection, configured by administrators through profile upload or manual
-entry. The app, AI, and notifications retain ordinary networking. The example
+download protection, configured by administrators through profile upload or pasted
+configuration. The app, AI, and notifications retain ordinary networking. The example
 profile has one peer, IPv4/IPv6 addresses and default routes, DNS, and keepalive.
 Its real credentials must never become fixtures or be used without authorization.
 
@@ -27,7 +27,7 @@ multiple profiles, provider login, rootless support, and platform rate controls.
   permits direct downloads, including after restart or helper failure.
 - Only administrators manage the shared profile. Private keys are encrypted, never
   returned after saving, and excluded from logs, analytics and exports.
-- Upload and manual entry share validation; hooks and split-tunnel routing are rejected.
+- Upload and pasted configuration share validation; hooks and split-tunnel routing are rejected.
 - Network interruptions do not consume capture attempts; reanalysis remains available.
 - Verify focused tests, full checks, real kernel integration, browser flows and preview.
 
@@ -69,6 +69,9 @@ workspace contains unrelated capture-video work and an active reviewer.
 - 2026-12-07: Check kernel, capabilities, namespace and Docker DNS support before
   permitting activation. A supported host's failed connection attempt preserves
   enabled protection intent; unsupported startup cannot silently enable it.
+- 2026-12-07: Replace separate manual fields with a complete-configuration paste
+  area at Stephen's request. Both entry methods use the same parser and redacted
+  review; edits invalidate review, and successful saves clear the draft.
 
 ## Verification
 
@@ -98,7 +101,7 @@ the subsequent clean staging merge changed video-analysis code and tests only.
 - After integrating the two new staging commits, the full npm run check also
   passed locally with Node 22, canonical temporary paths and
   VITEST_MAX_WORKERS=2: 67 files / 742 TypeScript tests and all 7 Python tests.
-- The administrator browser journey passed upload, manual entry, exit-IP
+- The administrator browser journey passed upload, pasted configuration, exit-IP
   display, outage/recovery, explicit disabling, member denial, unsupported
   installation state and mobile overflow checks, including a final run against
   the merged executable source.
@@ -112,6 +115,10 @@ the subsequent clean staging merge changed video-analysis code and tests only.
   acceptance verified synthesized file drops, nested drag enter/leave cleanup,
   multiple-file rejection and the original picker; desktop/mobile layout checks
   also passed. Native Finder dragging was not automated.
+- The pasted-configuration replacement passed full checks (742 TypeScript /
+  7 Python tests) and the browser journey, including invalid-text preservation,
+  review invalidation after edits, draft clearing after save and desktop/mobile
+  layout checks. Profile contents remain outside logs and page-only analytics.
 - Earlier Mac full runs hit filesystem-alias and maximum-duration media-fixture
   timeouts. Canonical temporary paths and lower test concurrency produced a
   passing full run; no test timeout or assertion was weakened.

@@ -74,7 +74,7 @@ DownloadNetworkService owns the shared protection requirement, encrypted singlet
 configuration, transition serialization, worker readiness gate and execution
 adapter. Its administrator-only HTTP routes share the existing browser session
 and origin checks. The browser and member-facing waiting projection never receive
-secrets. Upload and manual configuration share one strict single-peer validation
+secrets. Upload and pasted configuration share one strict single-peer validation
 model; the privileged supervisor independently validates its input.
 
 The supervisor retains WireGuard's encrypted transport socket in the ordinary

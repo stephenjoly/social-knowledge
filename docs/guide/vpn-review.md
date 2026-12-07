@@ -25,7 +25,7 @@ and profile.
 The review follows the existing Settings layout and these states:
 
 1. **Download networking — disabled:** confirm the normal connection explanation
-   and upload/manual alternatives.
+   and upload/paste alternatives.
 2. **Profile review:** drag the synthetic file into the upload area (or use the
    file picker) and inspect endpoint, interface, DNS and full-tunnel routes.
    The area highlights during a file drag and accepts one profile at a time.
@@ -36,7 +36,9 @@ The review follows the existing Settings layout and these states:
    within five seconds; Activity explains why downloads wait. Replace down with
    up to simulate recovery.
 5. **Disable protection:** acknowledge direct networking before disabling. Try
-   the manual fields and enable again.
+   **Paste configuration**, paste the synthetic file's complete contents, review
+   the imported settings and enable again. Editing the text requires a fresh
+   review. Saved private keys must not repopulate the text area.
 6. **Member access:** sign in as vpn-review-member. The administration topic is
    absent, a direct topic URL opens My account, and administration APIs deny access.
 

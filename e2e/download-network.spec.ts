@@ -40,7 +40,7 @@ test.afterAll(async () => {
   await app.close(); store.close(); await rm(root, { recursive: true, force: true });
 });
 
-test("admin upload/manual setup, outage, recovery, disable and member isolation", async ({ page, browser }) => {
+test("admin upload/paste setup, outage, recovery, disable and member isolation", async ({ page, browser }) => {
   await page.context().addCookies([{ name: SESSION_COOKIE, value: adminSession, url: origin }]);
   await page.goto(origin + "/app?settings=network");
   await expect(page.getByRole("heading", { name: "Download networking", exact: true })).toBeVisible();
@@ -106,14 +106,37 @@ test("admin upload/manual setup, outage, recovery, disable and member isolation"
   await page.getByLabel("I understand downloads will use the normal connection.").check();
   await page.getByRole("button", { name: "Disable VPN", exact: true }).click();
   await expect(page.getByText("VPN disabled", { exact: true })).toBeVisible();
-  await page.getByLabel("Enter manually", { exact: true }).check();
-  await page.getByLabel("Private key", { exact: true }).fill(reviewVpnProfile.privateKey);
-  await page.getByLabel("Peer public key", { exact: true }).fill(reviewVpnProfile.publicKey);
-  await page.getByLabel("Endpoint (host:port)", { exact: true }).fill(reviewVpnProfile.endpoint);
-  await page.getByLabel("Interface addresses (comma-separated CIDRs)").fill(reviewVpnProfile.addresses.join(", "));
-  await page.getByLabel("VPN DNS servers (comma-separated IPs)").fill(reviewVpnProfile.dns.join(", "));
+  await page.getByLabel("Paste configuration", { exact: true }).check();
+  const contents = page.getByLabel("WireGuard configuration contents", { exact: true });
+  await expect(contents).toHaveValue("");
+  const invalidProfile = "[Interface]\nPostUp = unsupported-hook\n";
+  await contents.fill(invalidProfile);
+  await page.getByRole("button", { name: "Review configuration", exact: true }).click();
+  await expect(page.getByText(/Check the profile\. Use one peer/)).toBeVisible();
+  await expect(contents).toHaveValue(invalidProfile);
+  await expect(page.getByRole("button", { name: "Test & enable", exact: true })).toBeDisabled();
+  await contents.fill(reviewVpnFile);
+  await page.getByRole("button", { name: "Review configuration", exact: true }).click();
+  await expect(page.getByRole("definition").filter({ hasText: reviewVpnProfile.endpoint })).toBeVisible();
+  expect(await page.getByRole("definition").allTextContents()).not.toContain(reviewVpnProfile.privateKey);
+  await contents.fill(reviewVpnFile + "\n# Updated draft\n");
+  await expect(page.getByRole("definition")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Test & enable", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Review configuration", exact: true }).click();
+  await expect(page.getByRole("definition").filter({ hasText: reviewVpnProfile.endpoint })).toBeVisible();
+  await contents.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(screenshots, "06-paste-desktop.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await contents.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(screenshots, "07-paste-mobile.png") });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("button", { name: "Test & enable", exact: true }).click();
   await expect(page.getByText("Downloads protected", { exact: true })).toBeVisible();
+  await page.getByLabel("Paste configuration", { exact: true }).check();
+  await expect(contents).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Test & enable", exact: true })).toBeDisabled();
+  await page.getByLabel("Upload profile", { exact: true }).check();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: path.join(screenshots, "04-connected-mobile.png") });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
