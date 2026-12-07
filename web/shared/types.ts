@@ -62,6 +62,7 @@ export type ActivityJob = {
   displayTitle: string | null;
   attempts: number;
   errorCode: string | null;
+  videoSaved?: boolean;
   createdAt: string;
   updatedAt: string;
   /** Set when a terminal unsupported bookmark is hidden from attention views. */
