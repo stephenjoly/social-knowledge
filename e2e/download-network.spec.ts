@@ -46,6 +46,38 @@ test("admin upload/manual setup, outage, recovery, disable and member isolation"
   await expect(page.getByRole("heading", { name: "Download networking", exact: true })).toBeVisible();
   await expect(page.getByText("VPN disabled", { exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(screenshots, "01-disabled-desktop.png") });
+  const uploadArea = page.getByRole("group", { name: "WireGuard profile upload area", exact: true });
+  const droppedProfile = await page.evaluateHandle(text => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([text], "dropped-wireguard.conf", { type: "text/plain" }));
+    return transfer;
+  }, reviewVpnFile);
+  await uploadArea.dispatchEvent("dragenter", { dataTransfer: droppedProfile });
+  await expect(uploadArea).toHaveClass(/is-dragging/);
+  const uploadHint = page.locator("#vpn-upload-hint");
+  await uploadHint.dispatchEvent("dragenter", { dataTransfer: droppedProfile });
+  await uploadHint.dispatchEvent("dragleave", { dataTransfer: droppedProfile });
+  await expect(uploadArea).toHaveClass(/is-dragging/);
+  await uploadArea.dispatchEvent("dragleave", { dataTransfer: droppedProfile });
+  await expect(uploadArea).not.toHaveClass(/is-dragging/);
+  await uploadArea.dispatchEvent("dragenter", { dataTransfer: droppedProfile });
+  await page.screenshot({ path: path.join(screenshots, "05-upload-dragging-desktop.png") });
+  await uploadArea.dispatchEvent("drop", { dataTransfer: droppedProfile });
+  await expect(uploadArea).not.toHaveClass(/is-dragging/);
+  await expect(page.getByText("dropped-wireguard.conf", { exact: true })).toBeVisible();
+  expect(await page.getByLabel("WireGuard configuration file").evaluate((input: HTMLInputElement) => input.files?.[0]?.name)).toBe("dropped-wireguard.conf");
+  await expect(page.getByRole("definition").filter({ hasText: reviewVpnProfile.endpoint })).toBeVisible();
+  await page.getByRole("button", { name: "Discard changes", exact: true }).click();
+  await droppedProfile.dispose();
+  const multipleProfiles = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    for (const name of ["first.conf", "second.conf"]) transfer.items.add(new File(["invalid"], name));
+    return transfer;
+  });
+  await uploadArea.dispatchEvent("drop", { dataTransfer: multipleProfiles });
+  await expect(page.getByText("Drop one WireGuard profile at a time.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Test & enable", exact: true })).toBeDisabled();
+  await multipleProfiles.dispose();
   await page.getByLabel("WireGuard configuration file").setInputFiles({
     name: "synthetic-wireguard.conf", mimeType: "text/plain", buffer: Buffer.from(reviewVpnFile),
   });

@@ -60,6 +60,8 @@ export function DownloadNetworkSettings({ onUnsavedChange }: {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [confirmDisable, setConfirmDisable] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
   const controller = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const fileGeneration = useRef(0);
@@ -85,6 +87,7 @@ export function DownloadNetworkSettings({ onUnsavedChange }: {
 
   const clearDraft = () => {
     fileGeneration.current++;
+    dragDepth.current = 0; setDragging(false);
     setProfileText(""); setFilename(""); setPreview(null); setFields(emptyFields);
     if (fileInput.current) fileInput.current.value = "";
   };
@@ -138,7 +141,7 @@ export function DownloadNetworkSettings({ onUnsavedChange }: {
   async function upload(file: File | undefined) {
     if (!file) return;
     const generation = ++fileGeneration.current;
-    setBusy("upload"); setError(""); setMessage(""); setPreview(null); setProfileText("");
+    setBusy("upload"); setError(""); setMessage(""); setPreview(null); setProfileText(""); setFilename("");
     try {
       if (file.size > 65536) throw new Error("invalid_wireguard_profile");
       const text = await file.text();
@@ -192,9 +195,38 @@ export function DownloadNetworkSettings({ onUnsavedChange }: {
               <label><input type="radio" name="vpn-method" checked={mode === "upload"} onChange={() => { if (dirty && !window.confirm("Discard the unsaved profile?")) return; clearDraft(); setMode("upload"); }} /> Upload profile</label>
               <label><input type="radio" name="vpn-method" checked={mode === "manual"} onChange={() => { if (dirty && !window.confirm("Discard the unsaved profile?")) return; clearDraft(); setMode("manual"); }} /> Enter manually</label>
             </fieldset>
-            {mode === "upload" ? <div className="st-field">
+            {mode === "upload" ? <div className={"st-field vpn-upload" + (dragging && !busy ? " is-dragging" : "")}
+              role="group" aria-label="WireGuard profile upload area" aria-disabled={Boolean(busy)}
+              onDragEnter={event => {
+                event.preventDefault();
+                if (busy || !event.dataTransfer.types.includes("Files")) return;
+                dragDepth.current++; setDragging(true);
+              }}
+              onDragOver={event => {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = !busy && event.dataTransfer.types.includes("Files") ? "copy" : "none";
+              }}
+              onDragLeave={event => {
+                event.preventDefault();
+                dragDepth.current = Math.max(0, dragDepth.current - 1);
+                if (!dragDepth.current) setDragging(false);
+              }}
+              onDrop={event => {
+                event.preventDefault(); event.stopPropagation();
+                dragDepth.current = 0; setDragging(false);
+                if (busy || !event.dataTransfer.files.length) return;
+                if (event.dataTransfer.files.length !== 1) {
+                  setError("Drop one WireGuard profile at a time."); setMessage(""); return;
+                }
+                if (fileInput.current) fileInput.current.files = event.dataTransfer.files;
+                void upload(event.dataTransfer.files[0]);
+              }}>
               <label htmlFor="vpn-profile-file">WireGuard configuration file</label>
+              <p id="vpn-upload-hint" className="st-description" aria-live="polite">
+                {dragging && !busy ? "Drop the profile to review it." : "Drop a .conf file here, or choose a file."}
+              </p>
               <input ref={fileInput} id="vpn-profile-file" type="file" accept=".conf,text/plain"
+                aria-describedby="vpn-upload-hint"
                 disabled={Boolean(busy)} onChange={event => void upload(event.target.files?.[0])} />
               {filename && <p className="st-description">{filename}</p>}
               {!profileText && state.profile && <p className="st-description">Without a new file, tests use the saved profile.</p>}

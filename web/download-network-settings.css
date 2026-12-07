@@ -55,6 +55,23 @@
 .vpn-form input[type="file"] {
   max-width: 100%;
 }
+.vpn-upload {
+  padding: 16px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-control);
+}
+.vpn-upload.is-dragging {
+  border-color: var(--green);
+  background: var(--green-tint);
+}
+.vpn-upload:focus-within {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.vpn-upload .st-description {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 480px) {
   .vpn-review div {
     grid-template-columns: 1fr;

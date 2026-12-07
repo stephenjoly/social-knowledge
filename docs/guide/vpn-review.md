@@ -26,8 +26,10 @@ The review follows the existing Settings layout and these states:
 
 1. **Download networking — disabled:** confirm the normal connection explanation
    and upload/manual alternatives.
-2. **Profile review:** upload the synthetic file and inspect endpoint, interface,
-   DNS and full-tunnel routes. Private keys must not appear in the review.
+2. **Profile review:** drag the synthetic file into the upload area (or use the
+   file picker) and inspect endpoint, interface, DNS and full-tunnel routes.
+   The area highlights during a file drag and accepts one profile at a time.
+   Private keys must not appear in the review.
 3. **Connected:** test and enable. Confirm the synthetic exit IP and shared scope.
 4. **Waiting:** from the signed-in page's browser console, submit an outage with
    fetch('/__review/tunnel/down', { method: 'POST' }). The Settings status updates

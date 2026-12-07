@@ -79,7 +79,7 @@ peer failure/recovery harness. Keep screenshots in a linked review folder.
 
 ### Completed verification
 
-Final merged executable source: da549e20a356ee70994d49e0a19b9e6d7a427f9b.
+Core implementation verification baseline: da549e20a356ee70994d49e0a19b9e6d7a427f9b.
 The real Linux networking proof used 9c291ca270a0fd7b0cb07207cf40c935cdfa69fe;
 the subsequent clean staging merge changed video-analysis code and tests only.
 
@@ -106,6 +106,12 @@ the subsequent clean staging merge changed video-analysis code and tests only.
   review warning, and an authenticated HTTP-200 sample-profile attachment.
 - The design detector found no issues in the new component. Its 9 palette
   advisories concern existing settings metadata, which was preserved.
+- The subsequent upload-area refinement supports drag and drop through the same
+  parser as file selection, with a drag highlight and single-file feedback.
+  Full checks passed again (742 TypeScript / 7 Python tests). Chromium browser
+  acceptance verified synthesized file drops, nested drag enter/leave cleanup,
+  multiple-file rejection and the original picker; desktop/mobile layout checks
+  also passed. Native Finder dragging was not automated.
 - Earlier Mac full runs hit filesystem-alias and maximum-duration media-fixture
   timeouts. Canonical temporary paths and lower test concurrency produced a
   passing full run; no test timeout or assertion was weakened.
