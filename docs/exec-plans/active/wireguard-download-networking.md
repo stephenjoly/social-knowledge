@@ -79,7 +79,9 @@ peer failure/recovery harness. Keep screenshots in a linked review folder.
 
 ### Completed verification
 
-Tested executable source: 9c291ca270a0fd7b0cb07207cf40c935cdfa69fe.
+Final merged executable source: da549e20a356ee70994d49e0a19b9e6d7a427f9b.
+The real Linux networking proof used 9c291ca270a0fd7b0cb07207cf40c935cdfa69fe;
+the subsequent clean staging merge changed video-analysis code and tests only.
 
 - Built the actual Node 22 / Debian application image and parsed the optional
   Compose configuration. Ordinary startup retains its existing restricted user.
@@ -93,16 +95,20 @@ Tested executable source: 9c291ca270a0fd7b0cb07207cf40c935cdfa69fe.
 - Full npm run check passed inside the Linux application environment with
   development tools installed and VITEST_MAX_WORKERS=4: 67 files / 737 TypeScript
   tests, then all 7 Python control-plane tests.
+- After integrating the two new staging commits, the full npm run check also
+  passed locally with Node 22, canonical temporary paths and
+  VITEST_MAX_WORKERS=2: 67 files / 742 TypeScript tests and all 7 Python tests.
 - The administrator browser journey passed upload, manual entry, exit-IP
   display, outage/recovery, explicit disabling, member denial, unsupported
-  installation state and mobile overflow checks.
+  installation state and mobile overflow checks, including a final run against
+  the merged executable source.
 - An isolated CLI browser verified real preview sign-in, the explicit synthetic
   review warning, and an authenticated HTTP-200 sample-profile attachment.
 - The design detector found no issues in the new component. Its 9 palette
   advisories concern existing settings metadata, which was preserved.
 - Earlier Mac full runs hit filesystem-alias and maximum-duration media-fixture
-  timeouts. Canonical temporary paths resolved the path issues; Linux full checks
-  are the final passing evidence rather than a claim that every Mac run passed.
+  timeouts. Canonical temporary paths and lower test concurrency produced a
+  passing full run; no test timeout or assertion was weakened.
 
 The synthetic preview is http://127.0.0.1:4196/app?settings=network.
 See [the review guide](../../guide/vpn-review.md) for demo accounts, sample upload,
@@ -117,6 +123,11 @@ Automatic approval review rejected creating the GitHub tracking issue because
 coding/validation authorization was not accepted as authorization to publish
 implementation details. No issue, PR, or branch publication was performed.
 All implementation checkpoints are local and ready for publication approval.
+An attempted repeat of the Linux checks after the staging merge was also rejected
+because the reviewer required explicit authorization to transfer the private
+source archive to vm-dev (10.97.111.23). No transfer or rerun occurred after that
+rejection. The earlier Linux proof and final merged-source local/browser results
+remain the available evidence; repeating that source transfer needs approval.
 
 ## Risks and recovery
 
