@@ -21,11 +21,27 @@ const sampleId = z.string().regex(/^sample-\d{6}$/);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const scopeSchema = z.object({ ownerUserId: segment, jobId: segment }).strict();
 export type FrameGalleryScope = z.infer<typeof scopeSchema>;
-const frameSchema = z
+
+const baseFrameFields = {
+  sampleId,
+  timestampSeconds: z.number().finite().nonnegative(),
+  retained: z.boolean(),
+  relatedSampleId: sampleId.nullable(),
+  thumbnailAvailable: z.boolean(),
+  observed: z.boolean().nullable(),
+  summaryFrame: z.boolean(),
+  imageHash: hash.nullable(),
+  imageBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(FRAME_GALLERY_MAX_IMAGE_BYTES)
+    .nullable(),
+};
+
+const frameSchemaV1 = z
   .object({
-    sampleId,
-    timestampSeconds: z.number().finite().nonnegative(),
-    retained: z.boolean(),
+    ...baseFrameFields,
     reason: z.enum([
       "distinct",
       "anchor",
@@ -33,20 +49,26 @@ const frameSchema = z
       "similar",
       "replaced_by_sharper",
     ]),
-    relatedSampleId: sampleId.nullable(),
-    thumbnailAvailable: z.boolean(),
-    observed: z.boolean().nullable(),
-    summaryFrame: z.boolean(),
-    imageHash: hash.nullable(),
-    imageBytes: z
-      .number()
-      .int()
-      .positive()
-      .max(FRAME_GALLERY_MAX_IMAGE_BYTES)
-      .nullable(),
   })
   .strict();
-const manifestSchema = z
+
+const frameSchemaV2 = z
+  .object({
+    ...baseFrameFields,
+    reason: z.enum([
+      "distinct",
+      "anchor",
+      "sharper",
+      "similar",
+      "replaced_by_sharper",
+      "redundant",
+      "unneeded",
+    ]),
+    supportingNote: z.string().min(1).max(180).nullable(),
+  })
+  .strict();
+
+const manifestSchemaV1 = z
   .object({
     version: z.literal(1),
     id: uuid,
@@ -62,9 +84,31 @@ const manifestSchema = z
       .max(FRAME_GALLERY_MAX_SAMPLES)
       .nullable(),
     coverage: z.enum(["complete_retained", "sampled_overview", "unknown"]),
-    frames: z.array(frameSchema).min(1).max(FRAME_GALLERY_MAX_SAMPLES),
+    frames: z.array(frameSchemaV1).min(1).max(FRAME_GALLERY_MAX_SAMPLES),
   })
   .strict();
+
+const manifestSchemaV2 = z
+  .object({
+    version: z.literal(2),
+    id: uuid,
+    ownerUserId: segment,
+    jobId: segment,
+    framesPerSecond: z.union([z.literal(1), z.literal(2)]),
+    sampledFrameCount: z.number().int().min(1).max(FRAME_GALLERY_MAX_SAMPLES),
+    candidateFrameCount: z.number().int().min(1).max(FRAME_GALLERY_MAX_SAMPLES),
+    scannedFrameCount: z.number().int().min(1).max(FRAME_GALLERY_MAX_SAMPLES),
+    retainedFrameCount: z.number().int().min(1).max(FRAME_GALLERY_MAX_SAMPLES),
+    observedFrameCount: z.number().int().min(1).max(FRAME_GALLERY_MAX_SAMPLES),
+    coverage: z.enum(["curated", "curated_overview"]),
+    frames: z.array(frameSchemaV2).min(1).max(FRAME_GALLERY_MAX_SAMPLES),
+  })
+  .strict();
+
+const manifestSchema = z.discriminatedUnion("version", [
+  manifestSchemaV1,
+  manifestSchemaV2,
+]);
 export type StoredFrameGallery = z.infer<typeof manifestSchema>;
 export interface PreparedFrameGallery {
   id: string;
@@ -166,6 +210,7 @@ function validateJpeg(bytes: Buffer): void {
   }
   throw new FrameGalleryError();
 }
+
 function validateManifest(
   value: unknown,
   scope: FrameGalleryScope,
@@ -182,7 +227,7 @@ function validateManifest(
     manifest.retainedFrameCount ===
       manifest.frames.filter((frame) => frame.retained).length,
   );
-  const ids = new Set(manifest.frames.map((frame) => frame.sampleId));
+  const byId = new Map(manifest.frames.map((frame) => [frame.sampleId, frame]));
   for (const [index, frame] of manifest.frames.entries()) {
     assert(frame.sampleId === `sample-${String(index).padStart(6, "0")}`);
     assert(frame.timestampSeconds === index / manifest.framesPerSecond);
@@ -192,7 +237,7 @@ function validateManifest(
     );
     assert(
       frame.relatedSampleId === null ||
-        (ids.has(frame.relatedSampleId) &&
+        (byId.has(frame.relatedSampleId) &&
           frame.relatedSampleId !== frame.sampleId),
     );
     assert(
@@ -200,24 +245,39 @@ function validateManifest(
         ["distinct", "anchor", "sharper"].includes(frame.reason),
     );
     assert(
-      !["similar", "replaced_by_sharper", "sharper"].includes(frame.reason) ||
-        frame.relatedSampleId !== null,
+      !["similar", "replaced_by_sharper", "sharper", "redundant"].includes(
+        frame.reason,
+      ) || frame.relatedSampleId !== null,
     );
+    if (frame.reason === "unneeded") {
+      assert(frame.relatedSampleId === null);
+    }
     if (frame.reason === "replaced_by_sharper") {
-      const replacement = manifest.frames.find(
-        (candidate) => candidate.sampleId === frame.relatedSampleId,
-      )!;
+      const replacement = byId.get(frame.relatedSampleId!)!;
       assert(replacement.timestampSeconds > frame.timestampSeconds);
+    }
+    if (frame.reason === "redundant") {
+      const target = byId.get(frame.relatedSampleId!)!;
+      assert(target.retained);
     }
     assert(frame.thumbnailAvailable === (frame.imageHash !== null));
     assert(frame.thumbnailAvailable === (frame.imageBytes !== null));
-    assert(frame.observed !== true || frame.retained);
-    assert(!frame.summaryFrame || frame.observed === true);
-    assert(
-      manifest.coverage === "unknown"
-        ? frame.observed === null
-        : frame.observed !== null,
-    );
+    if (manifest.version === 1) {
+      assert(frame.observed !== true || frame.retained);
+      assert(!frame.summaryFrame || frame.observed === true);
+      assert(
+        manifest.coverage === "unknown"
+          ? frame.observed === null
+          : frame.observed !== null,
+      );
+    } else {
+      assert(frame.observed !== null);
+      assert(!frame.retained || frame.observed === true);
+      assert(!frame.summaryFrame || (frame.retained && frame.observed === true));
+      if ("supportingNote" in frame && frame.supportingNote !== null) {
+        assert(frame.retained);
+      }
+    }
   }
   assert(
     manifest.frames.reduce(
@@ -228,15 +288,23 @@ function validateManifest(
   const observed = manifest.frames.filter(
     (frame) => frame.observed === true,
   ).length;
-  assert(
-    manifest.coverage === "unknown"
-      ? manifest.observedFrameCount === null
-      : manifest.observedFrameCount === observed,
-  );
-  if (manifest.coverage === "complete_retained")
-    assert(observed === manifest.retainedFrameCount);
-  if (manifest.coverage === "sampled_overview")
-    assert(observed < manifest.retainedFrameCount);
+  if (manifest.version === 1) {
+    assert(
+      manifest.coverage === "unknown"
+        ? manifest.observedFrameCount === null
+        : manifest.observedFrameCount === observed,
+    );
+    if (manifest.coverage === "complete_retained")
+      assert(observed === manifest.retainedFrameCount);
+    if (manifest.coverage === "sampled_overview")
+      assert(observed < manifest.retainedFrameCount);
+  } else {
+    assert(manifest.observedFrameCount === observed);
+    assert(manifest.retainedFrameCount <= manifest.observedFrameCount);
+    assert(manifest.observedFrameCount <= manifest.scannedFrameCount);
+    assert(manifest.scannedFrameCount <= manifest.candidateFrameCount);
+    assert(manifest.candidateFrameCount <= manifest.sampledFrameCount);
+  }
   return manifest;
 }
 async function syncDirectory(path: string): Promise<void> {
@@ -344,9 +412,110 @@ export class FrameGalleryStore {
         ) ?? [],
       );
       const images = new Map<string, Buffer>();
-      // Parse before opening paths: sample IDs are always fixed-format filenames.
-      const manifest = validateManifest(
-        {
+
+      let rawManifest: unknown;
+      if (evidence?.frameCuration) {
+        assert(
+          evidence.coverage.retainedFrameCount === source.retainedFrameCount,
+        );
+        assert(observed!.size === evidence.coverage.observedFrameCount);
+        for (const timestamp of observed!) {
+          assert(
+            source.frames.some(
+              (frame) => frame.retained && frame.timestampSeconds === timestamp,
+            ),
+          );
+        }
+        if (evidence.sampling) {
+          assert(
+            evidence.sampling.framesPerSecond === source.framesPerSecond &&
+              evidence.sampling.sampledFrameCount ===
+                source.sampledFrameCount &&
+              evidence.sampling.retainedFrameCount ===
+                source.retainedFrameCount,
+          );
+        }
+        const sampleIdByTimestamp = new Map(
+          source.frames.map((frame) => [frame.timestampSeconds, frame.sampleId]),
+        );
+        const selectedByTimestamp = new Map(
+          evidence.frameCuration.selectedFrames.map((frame) => [
+            frame.timestampSeconds,
+            frame.supports,
+          ]),
+        );
+        const droppedByTimestamp = new Map(
+          evidence.frameCuration.droppedFrames.map((frame) => [
+            frame.timestampSeconds,
+            frame,
+          ]),
+        );
+        const frames = source.frames.map((frame) => {
+          if (!frame.retained) {
+            return {
+              ...frame,
+              observed: false,
+              summaryFrame: false,
+              supportingNote: null,
+              imageHash: frame.thumbnailAvailable ? "0".repeat(64) : null,
+              imageBytes: frame.thumbnailAvailable ? 1 : null,
+            };
+          }
+          const supports = selectedByTimestamp.get(frame.timestampSeconds);
+          if (supports !== undefined) {
+            return {
+              ...frame,
+              retained: true,
+              observed: true,
+              summaryFrame: representatives.has(frame.timestampSeconds),
+              supportingNote: supports,
+              imageHash: frame.thumbnailAvailable ? "0".repeat(64) : null,
+              imageBytes: frame.thumbnailAvailable ? 1 : null,
+            };
+          }
+          const drop = droppedByTimestamp.get(frame.timestampSeconds);
+          const coverSampleId =
+            drop?.reason === "redundant" && drop.coveredByTimestampSeconds !== null
+              ? (sampleIdByTimestamp.get(drop.coveredByTimestampSeconds) ?? null)
+              : null;
+          return {
+            sampleId: frame.sampleId,
+            timestampSeconds: frame.timestampSeconds,
+            retained: false,
+            reason: coverSampleId ? ("redundant" as const) : ("unneeded" as const),
+            relatedSampleId: coverSampleId,
+            thumbnailAvailable: frame.thumbnailAvailable,
+            observed: observed!.has(frame.timestampSeconds),
+            summaryFrame: false,
+            supportingNote: null,
+            imageHash: frame.thumbnailAvailable ? "0".repeat(64) : null,
+            imageBytes: frame.thumbnailAvailable ? 1 : null,
+          };
+        });
+        const finalRetainedCount = frames.filter((frame) => frame.retained).length;
+        const coverage =
+          evidence.coverage.mode === "curated_overview" ||
+          evidence.coverage.mode === "sampled_overview"
+            ? ("curated_overview" as const)
+            : ("curated" as const);
+        rawManifest = {
+          id,
+          ownerUserId: scope.ownerUserId,
+          jobId: scope.jobId,
+          version: 2 as const,
+          framesPerSecond: source.framesPerSecond,
+          sampledFrameCount: source.sampledFrameCount,
+          candidateFrameCount: source.retainedFrameCount,
+          scannedFrameCount:
+            evidence.coverage.scannedFrameCount ??
+            evidence.coverage.observedFrameCount,
+          retainedFrameCount: finalRetainedCount,
+          observedFrameCount: evidence.coverage.observedFrameCount,
+          coverage,
+          frames,
+        };
+      } else {
+        rawManifest = {
           id,
           ownerUserId: scope.ownerUserId,
           jobId: scope.jobId,
@@ -363,11 +532,12 @@ export class FrameGalleryStore {
             imageHash: frame.thumbnailAvailable ? "0".repeat(64) : null,
             imageBytes: frame.thumbnailAvailable ? 1 : null,
           })),
-        },
-        scope,
-        id,
-      );
-      if (evidence) {
+        };
+      }
+
+      // Parse before opening paths: sample IDs are always fixed-format filenames.
+      const manifest = validateManifest(rawManifest, scope, id);
+      if (evidence && manifest.version === 1) {
         assert(
           evidence.coverage.retainedFrameCount === manifest.retainedFrameCount,
         );

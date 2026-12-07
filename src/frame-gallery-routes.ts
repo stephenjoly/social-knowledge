@@ -75,6 +75,9 @@ export function registerFrameGalleryRoutes(
           thumbnailAvailable: frame.thumbnailAvailable,
           observed: frame.observed,
           summaryFrame: frame.summaryFrame,
+          ...("supportingNote" in frame
+            ? { supportingNote: frame.supportingNote }
+            : {}),
           thumbnailUrl: frame.thumbnailAvailable
             ? `/api/v1/captures/${encodeURIComponent(capture.id)}/frame-galleries/${id}/frames/${frame.sampleId}`
             : null,
@@ -86,6 +89,9 @@ export function registerFrameGalleryRoutes(
           framesPerSecond: gallery.framesPerSecond,
           sampledFrameCount: gallery.sampledFrameCount,
           retainedFrameCount: gallery.retainedFrameCount,
+          ...(gallery.version === 2
+            ? { scannedFrameCount: gallery.scannedFrameCount }
+            : {}),
           observedFrameCount: gallery.observedFrameCount,
           coverage: gallery.coverage,
           view,

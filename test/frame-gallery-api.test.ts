@@ -383,4 +383,100 @@ describe("capture frame gallery API", () => {
     expect(body.gallery?.frames).toHaveLength(60);
     expect(body.gallery?.nextOffset).toBe(60);
   });
+
+  it("serves v2 curated galleries with supportingNote, scannedFrameCount, and pruned skip reasons", async () => {
+    source = {
+      version: 1,
+      framesPerSecond: 2,
+      sampledFrameCount: 3,
+      retainedFrameCount: 3,
+      directory: source.directory,
+      frames: [
+        { sampleId: "sample-000000", timestampSeconds: 0, retained: true, reason: "anchor", relatedSampleId: null, thumbnailAvailable: true },
+        { sampleId: "sample-000001", timestampSeconds: 0.5, retained: true, reason: "distinct", relatedSampleId: null, thumbnailAvailable: true },
+        { sampleId: "sample-000002", timestampSeconds: 1, retained: true, reason: "anchor", relatedSampleId: null, thumbnailAvailable: true },
+      ],
+    };
+    for (const frame of source.frames)
+      await writeFile(join(source.directory, `${frame.sampleId}.jpg`), jpeg);
+
+    const curatedId = await galleries.create(
+      { ownerUserId: capture.ownerUserId, jobId: capture.jobId },
+      source,
+      {
+        version: 1,
+        playbookVersion: "video-understanding/3",
+        coverage: {
+          mode: "curated",
+          retainedFrameCount: 3,
+          scannedFrameCount: 3,
+          observedFrameCount: 2,
+          sampledTimestamps: [0.5, 1],
+          durationSeconds: 1.5,
+          warnings: [],
+        },
+        items: [
+          {
+            id: "item-1",
+            name: "Abrasamar",
+            function: "Seafood restaurant",
+            actions: [],
+            visibleText: ["Abrasamar"],
+            supportingFrames: [{ frameId: "frame-2", timestampSeconds: 1 }],
+            representativeFrame: { frameId: "frame-2", timestampSeconds: 1 },
+            resourceIntent: "none",
+            resourceEvidence: "",
+            uncertainties: [],
+          },
+        ],
+        transcriptRelevance: { kind: "relevant", explanation: "Mexico City food", basis: "cross_modal_inference" },
+        audio: { kind: "speech", description: "Narration", basis: "audio_model", sampledRanges: [] },
+        representativeTimestampSeconds: 1,
+        limitations: [],
+        frameCuration: {
+          reelType: "visual_list",
+          selectedFrames: [{ timestampSeconds: 1, supports: "Abrasamar restaurant" }],
+          droppedFrames: [
+            { timestampSeconds: 0, stage: "triage", reason: "unneeded", coveredByTimestampSeconds: null },
+            { timestampSeconds: 0.5, stage: "curation", reason: "redundant", coveredByTimestampSeconds: 1 },
+          ],
+        },
+      },
+    );
+    setActive(curatedId);
+
+    const retainedRes = await app.inject({ url: framesUrl(), headers: ownerHeaders });
+    expect(retainedRes.statusCode).toBe(200);
+    expect(retainedRes.json()).toMatchObject({
+      gallery: {
+        version: 2,
+        sampledFrameCount: 3,
+        retainedFrameCount: 1,
+        scannedFrameCount: 3,
+        observedFrameCount: 2,
+        coverage: "curated",
+        view: "retained",
+        frames: [
+          {
+            sampleId: "sample-000002",
+            retained: true,
+            summaryFrame: true,
+            supportingNote: "Abrasamar restaurant",
+          },
+        ],
+      },
+    });
+    expect(retainedRes.body).not.toContain("candidateFrameCount");
+
+    const allRes = await app.inject({ url: `${framesUrl()}?view=all`, headers: ownerHeaders });
+    expect(allRes.json()).toMatchObject({
+      gallery: {
+        frames: [
+          { sampleId: "sample-000000", retained: false, reason: "unneeded", observed: false, supportingNote: null },
+          { sampleId: "sample-000001", retained: false, reason: "redundant", relatedSampleId: "sample-000002", observed: true, supportingNote: null },
+          { sampleId: "sample-000002", retained: true, observed: true, supportingNote: "Abrasamar restaurant" },
+        ],
+      },
+    });
+  });
 });

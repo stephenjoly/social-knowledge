@@ -94,34 +94,40 @@ export function parsePpm(data: Uint8Array): RgbRaster {
 }
 
 /**
- * Conservative noise tolerance, not semantic equality: <=8 in EVERY RGB channel,
- * global mean <=0.5/channel and every 16x16 tile <=1/channel. One high-contrast
- * pixel vetoes suppression (including color-only text/action changes). Changes
- * below these limits or absent on the sampling grid cannot be guaranteed visible.
+ * Conservative noise-tolerant local near-duplicate check, not semantic equality.
+ * Tolerates H.264 quantization/ringing on static frames (global mean <=1.5/channel,
+ * every 16x16 tile mean <=3/channel, and isolated sub-cluster edge noise), while
+ * vetoing any localized high-contrast text, icon, or color-only change in a tile.
+ * Changes below these limits or absent on the sampling grid cannot be guaranteed visible.
  */
 export function areNearDuplicate(a: RgbRaster, b: RgbRaster): boolean {
   if (a.width !== b.width || a.height !== b.height) return false;
   let total = 0;
   for (let ty = 0; ty < a.height; ty += 16) {
+    const yEnd = Math.min(ty + 16, a.height);
     for (let tx = 0; tx < a.width; tx += 16) {
-      let tile = 0,
-        count = 0;
-      for (let y = ty; y < Math.min(ty + 16, a.height); y++) {
-        for (let x = tx; x < Math.min(tx + 16, a.width); x++) {
+      const xEnd = Math.min(tx + 16, a.width);
+      let tile = 0;
+      let pixels = 0;
+      let highContrastPixels = 0;
+      for (let y = ty; y < yEnd; y++) {
+        for (let x = tx; x < xEnd; x++) {
           const i = (y * a.width + x) * 3;
-          for (let c = 0; c < 3; c++) {
-            const delta = Math.abs(a.pixels[i + c]! - b.pixels[i + c]!);
-            if (delta > 8) return false;
-            tile += delta;
-            count++;
-          }
+          const d0 = Math.abs(a.pixels[i]! - b.pixels[i]!);
+          const d1 = Math.abs(a.pixels[i + 1]! - b.pixels[i + 1]!);
+          const d2 = Math.abs(a.pixels[i + 2]! - b.pixels[i + 2]!);
+          tile += d0 + d1 + d2;
+          pixels++;
+          if (Math.max(d0, d1, d2) >= 24) highContrastPixels++;
         }
       }
-      if (tile > count) return false;
+      if (tile > pixels * 9) return false;
+      const highContrastLimit = Math.max(4, Math.ceil(pixels * 0.015));
+      if (highContrastPixels >= highContrastLimit) return false;
       total += tile;
     }
   }
-  return total <= a.pixels.length * 0.5;
+  return total <= a.pixels.length * 1.5;
 }
 
 /** Edge energy only breaks ties inside an already-proven duplicate run. */

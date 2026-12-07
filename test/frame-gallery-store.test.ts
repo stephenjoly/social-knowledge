@@ -397,4 +397,97 @@ describe("immutable frame gallery persistence", () => {
       }),
     ).rejects.toThrow();
   });
+
+  it("persists v2 curated galleries with Stage-2/3 skip reasons and supporting notes alongside v1 galleries", async () => {
+    // 5 sampled frames (0, 0.5, 1, 1.5, 2): 0.5 skipped by Stage 1; 0, 1, 1.5, 2 survive Stage 1.
+    // Stage 2a drops 0 (unneeded) and 1.5 (redundant -> 2); Stage 3 drops 1 (redundant -> 2), keeps ONLY 2.
+    source = {
+      version: 1,
+      directory: source.directory,
+      framesPerSecond: 2,
+      sampledFrameCount: 5,
+      retainedFrameCount: 4,
+      frames: [
+        { sampleId: "sample-000000", timestampSeconds: 0, retained: true, reason: "anchor", relatedSampleId: null, thumbnailAvailable: true },
+        { sampleId: "sample-000001", timestampSeconds: 0.5, retained: false, reason: "similar", relatedSampleId: "sample-000000", thumbnailAvailable: true },
+        { sampleId: "sample-000002", timestampSeconds: 1, retained: true, reason: "distinct", relatedSampleId: null, thumbnailAvailable: true },
+        { sampleId: "sample-000003", timestampSeconds: 1.5, retained: true, reason: "distinct", relatedSampleId: null, thumbnailAvailable: true },
+        { sampleId: "sample-000004", timestampSeconds: 2, retained: true, reason: "anchor", relatedSampleId: null, thumbnailAvailable: true },
+      ],
+    };
+    for (const frame of source.frames)
+      await fs.writeFile(join(source.directory, `${frame.sampleId}.jpg`), jpeg);
+
+    const curatedUnderstanding: VideoUnderstanding = {
+      version: 1,
+      playbookVersion: "video-understanding/3",
+      sampling: { framesPerSecond: 2, sampledFrameCount: 5, retainedFrameCount: 4 },
+      coverage: {
+        mode: "curated",
+        retainedFrameCount: 4,
+        scannedFrameCount: 4,
+        observedFrameCount: 2,
+        sampledTimestamps: [1, 2],
+        durationSeconds: 2.5,
+        warnings: [],
+      },
+      items: [
+        {
+          id: "item-1",
+          name: "Gotham",
+          function: "Geometric sans-serif font sample",
+          actions: [],
+          visibleText: ["Gotham"],
+          supportingFrames: [{ frameId: "frame-3", timestampSeconds: 2 }],
+          representativeFrame: { frameId: "frame-3", timestampSeconds: 2 },
+          resourceIntent: "none",
+          resourceEvidence: "",
+          uncertainties: [],
+        },
+      ],
+      transcriptRelevance: { kind: "unrelated", explanation: "Music only", basis: "cross_modal_inference" },
+      audio: { kind: "music_only", description: "Music", basis: "audio_model", sampledRanges: [] },
+      representativeTimestampSeconds: 2,
+      limitations: [],
+      frameCuration: {
+        reelType: "visual_list",
+        selectedFrames: [{ timestampSeconds: 2, supports: "Gotham font sample" }],
+        droppedFrames: [
+          { timestampSeconds: 0, stage: "triage", reason: "unneeded", coveredByTimestampSeconds: null },
+          { timestampSeconds: 1, stage: "curation", reason: "redundant", coveredByTimestampSeconds: 2 },
+          { timestampSeconds: 1.5, stage: "triage", reason: "redundant", coveredByTimestampSeconds: 2 },
+        ],
+      },
+    };
+
+    const id = await store.create(scope, source, curatedUnderstanding);
+    const gallery = await store.read(scope, id);
+    expect(gallery).toMatchObject({
+      version: 2,
+      sampledFrameCount: 5,
+      candidateFrameCount: 4,
+      scannedFrameCount: 4,
+      observedFrameCount: 2,
+      retainedFrameCount: 1,
+      coverage: "curated",
+    });
+    expect(
+      gallery?.version === 2 &&
+        gallery.frames.map((frame) => [
+          frame.timestampSeconds,
+          frame.retained,
+          frame.reason,
+          frame.relatedSampleId,
+          frame.observed,
+          frame.summaryFrame,
+          frame.supportingNote,
+        ]),
+    ).toEqual([
+      [0, false, "unneeded", null, false, false, null],
+      [0.5, false, "similar", "sample-000000", false, false, null],
+      [1, false, "redundant", "sample-000004", true, false, null],
+      [1.5, false, "redundant", "sample-000004", false, false, null],
+      [2, true, "anchor", null, true, true, "Gotham font sample"],
+    ]);
+  });
 });
