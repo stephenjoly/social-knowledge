@@ -1,7 +1,7 @@
 import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
-const sourceDir = "docs/roadmap/2026-09-24";
+const sourceDir = "docs/roadmap/2026-12-08";
 const outputDir = "dist-ui";
 
 await mkdir(outputDir, { recursive: true });

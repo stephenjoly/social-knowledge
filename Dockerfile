@@ -13,7 +13,7 @@ COPY docs/guide ./docs/guide
 COPY docs/readme ./docs/readme
 COPY docs/screenshots ./docs/screenshots
 COPY site ./site
-COPY docs/roadmap/2026-09-24 ./docs/roadmap/2026-09-24
+COPY docs/roadmap/2026-12-08 ./docs/roadmap/2026-12-08
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 FROM node:22-bookworm-slim AS runtime
