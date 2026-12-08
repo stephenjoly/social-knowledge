@@ -66,7 +66,7 @@ GitHub Pages continues to publish the separate project landing page under `site/
 4. Dokploy automatically builds and deploys permanent staging from `staging` into isolated volumes and credentials.
 5. Test the combined staging release and record its full SHA. Include a production-shaped migration test when the schema changes. Retest if staging advances.
 6. When the owner authorizes production, run **Prepare Production Release** or open a `staging` to `main` PR using the release template. Pull requests into `main` from any other branch fail policy validation.
-7. Before merging, verify an online SQLite backup and retain the current production deployment as the rollback target. Merging the release PR authorizes Dokploy to build and deploy `main`.
+7. Before merging, verify an online SQLite backup and retain the current production deployment as the rollback target. Production uses the image-only Compose resource: after the authorized release merge, explicitly promote the accepted staging digest through Dokploy. A main merge alone does not change its pinned image.
 8. Verify the actual resulting `main` commit in production: health, browser login, capture submission, search/export, Agent API, OAuth, and MCP. CI or PR merge status alone is not deployment evidence.
 
 When first deploying the worker-lock release, or rolling back to a binary
@@ -79,7 +79,7 @@ it does not disable expired authentication record cleanup.
 
 ## Why production does not move
 
-The production hostname, API keys, sessions, Apple Shortcut endpoint, Docker volume names, and stored archive remain unchanged. The initial cutover changes only the image source—from a locally built tag to a GHCR digest—while mounting the same existing volumes. SQLite migrations continue to execute in place at application startup.
+The production hostname, API keys, sessions, Apple Shortcut endpoint, Docker volume names, and stored archive remain unchanged. The current Compose resource retains the existing data/vault volumes and NAS media volume. SQLite migrations continue to execute in place at application startup.
 
 Staging never mounts production volumes or production social-cookie files. It uses its own API token, OpenAI credential or constrained test credential, users, OAuth clients, and content. Its volumes can be reset without affecting production.
 
@@ -94,11 +94,13 @@ previews or authorize a staging/production migration.
 The [production VPN cutover procedure](dokploy-vpn-production.md) prepares a
 separate image-only Dokploy Compose resource. Its digest is promoted from accepted
 staging, and all external volumes/environment values are retained. Production
-handoff requires its final approval; an ordinary main merge into the current
-native Application does not install the supervisor permissions. Keep that release
-PR draft until the deployment-owner cutover is approved and ready.
+handoff was approved and completed with release PR #115 on 2026-12-08. The native
+production Application is retained stopped with automatic deployment disabled;
+the Compose resource is the sole active production owner. WireGuard remains
+disabled until an administrator configures and enables it. Future deployment-owner
+changes still require explicit approval.
 
-GitHub Actions validates every pull request and pushes to `staging` and `main`. Dokploy clones the repository and builds the root Dockerfile locally; GitHub does not publish runtime container images. Permanent staging follows `staging`. Only feature PRs targeting `staging` receive collaborator-authorized disposable previews. All previews intentionally share staging's synthetic SQLite database, vault, and media volumes. Their runtime credentials come from the preview environment settings. Release PRs reuse permanent staging and must not create another preview. Staging and previews never mount production storage or credentials.
+GitHub Actions validates every pull request and pushes to `staging` and `main`. Dokploy builds the root Dockerfile for native staging and previews; production promotes its accepted immutable image. GitHub does not publish runtime container images. Permanent staging follows `staging`. Only feature PRs targeting `staging` receive collaborator-authorized disposable previews. All previews intentionally share staging's synthetic SQLite database, vault, and media volumes. Their runtime credentials come from the preview environment settings. Release PRs reuse permanent staging and must not create another preview. Staging and previews never mount production storage or credentials.
 
 Preview writes are visible to staging and other previews. Use task-specific synthetic accounts and fixtures, preserve other tasks' data, and coordinate resets or incompatible schema changes. A preview container is disposable; removing it does not imply its shared data can be deleted.
 

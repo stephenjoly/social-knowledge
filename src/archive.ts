@@ -34,6 +34,7 @@ export const savedVideoSchema = z.object({
     webpageUrl: z.string(),
     uploadDate: z.string().nullable(),
     durationSeconds: z.number().finite().nullable(),
+    shortEdgePixels: z.number().int().positive().max(16384).optional(),
     comments: z.array(z.object({
       author: z.string().nullable(),
       text: z.string(),
@@ -104,7 +105,10 @@ export class MediaArchive {
       const saved = savedVideoSchema.parse({
         fileName,
         sizeBytes: (await lstat(temp)).size,
-        metadata: media.metadata,
+        metadata: {
+          ...media.metadata,
+          ...(media.videoShortEdgePixels === undefined ? {} : { shortEdgePixels: media.videoShortEdgePixels }),
+        },
       });
       const videoPath = path.join(destination, fileName);
       await rename(temp, videoPath);

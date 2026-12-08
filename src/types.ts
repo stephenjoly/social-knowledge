@@ -116,6 +116,7 @@ export type UsageTask = (typeof usageTasks)[number];
 export interface ProcessedMedia extends DownloadResult {
   audioPath: string | null;
   audioDurationSeconds?: number;
+  videoShortEdgePixels?: number;
   framePaths: string[];
   frameGallery?: ProcessedFrameGallery;
   /** Actual sampled timestamps, retained with image paths through analysis. */

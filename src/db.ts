@@ -3,7 +3,11 @@ import { ASK_STALE_ATTEMPT_MS } from "./ask-limits.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { savedVideoSchema, type SavedVideo } from "./archive.js";
-import { usageTasks, type UsageTask } from "./types.js";
+import type { UsageTask } from "./types.js";
+import {
+  summarizeAiUsage, summarizeVideoStorage, type RecordedUsageModel, type StorageWeek,
+  type StoredVideoFile, type UsageGroup,
+} from "./account-usage.js";
 import type {
   AnalysisResult,
   AssetKind,
@@ -1740,40 +1744,24 @@ export class JobStore {
       ).count,
     );
   }
-  videoStorage(ownerUserId: string) {
+  videoStorage(ownerUserId: string, weeks: StorageWeek[], asOf: string) {
     // A retained source can be visible through both its job and its published
     // asset. Older captures may only have the asset, and unfinished jobs may
     // only have the retained source.
     const files = this.database.prepare(
-      `SELECT a.path, a.size_bytes AS sizeBytes, NULL AS jobId, NULL AS fileName
+      `SELECT a.path, a.size_bytes AS sizeBytes, NULL AS jobId, NULL AS fileName,
+              c.created_at AS savedAt, NULL AS shortEdgePixels
          FROM captures c JOIN assets a ON a.capture_id=c.id
          WHERE c.owner_user_id=@ownerUserId AND a.kind='video'
        UNION ALL
-       SELECT NULL AS path, v.size_bytes AS sizeBytes, v.job_id AS jobId, v.file_name AS fileName
+       SELECT NULL AS path, v.size_bytes AS sizeBytes, v.job_id AS jobId, v.file_name AS fileName,
+              (SELECT MAX(e.created_at) FROM job_events e
+               WHERE e.job_id=v.job_id AND e.status='processing' AND e.message='Video saved'),
+              CASE WHEN json_valid(v.metadata_json) THEN json_extract(v.metadata_json, '$.shortEdgePixels') END
          FROM saved_job_videos v JOIN jobs j ON j.id=v.job_id
          WHERE j.owner_user_id=@ownerUserId`,
-    ).all({ ownerUserId }) as Array<
-      { path: string; sizeBytes: number; jobId: null; fileName: null } |
-      { path: null; sizeBytes: number; jobId: string; fileName: string }
-    >;
-    const published = new Map<string, number>();
-    const publishedSources = new Set<string>();
-    for (const file of files) {
-      if (file.path === null) continue;
-      published.set(file.path, Math.max(published.get(file.path) ?? 0, file.sizeBytes));
-      // Published assets can reference a source under a different job. The
-      // retained source's identity comes from its original directory and name.
-      const { dir, base } = path.parse(file.path);
-      publishedSources.add(path.join(path.basename(dir), base));
-    }
-    let videoCount = published.size;
-    let sizeBytes = [...published.values()].reduce((total, bytes) => total + bytes, 0);
-    for (const file of files) {
-      if (file.path !== null || publishedSources.has(path.join(file.jobId, file.fileName))) continue;
-      videoCount++;
-      sizeBytes += file.sizeBytes;
-    }
-    return { videoCount, sizeBytes };
+    ).all({ ownerUserId }) as StoredVideoFile[];
+    return summarizeVideoStorage(files, weeks, asOf);
   }
 
   recordAiUsage(input: {
@@ -1782,42 +1770,33 @@ export class JobStore {
     quantity: number | null;
     costNanoUsd: number | null;
     recordedAt?: string;
+    model?: RecordedUsageModel;
   }) {
     this.database.prepare(
-      `INSERT INTO account_ai_usage(owner_user_id,task,quantity,cost_nano_usd,recorded_at)
-       VALUES(?,?,?,?,?)`,
+      `INSERT INTO account_ai_usage(owner_user_id,task,quantity,cost_nano_usd,recorded_at,provider,model)
+       VALUES(?,?,?,?,?,?,?)`,
     ).run(input.ownerUserId, input.task, input.quantity, input.costNanoUsd,
-      input.recordedAt ?? new Date().toISOString());
+      input.recordedAt ?? new Date().toISOString(),
+      input.model?.provider ?? null, input.model?.model ?? null);
   }
 
   aiUsage(ownerUserId: string, start: string, asOf: string) {
     const groups = this.database.prepare(
-      `SELECT task,
+      `WITH entries AS (
+         SELECT task,provider,model,quantity,cost_nano_usd,
+                task='ask' AND model IS NULL AND quantity IS 1 AND cost_nano_usd IS 0 AS reply_only
+         FROM account_ai_usage
+         WHERE owner_user_id=? AND recorded_at>=? AND recorded_at<=?
+       )
+       SELECT task,provider,model,
          CASE WHEN COUNT(quantity)=COUNT(*) THEN SUM(quantity) END AS quantity,
-         CASE WHEN COUNT(cost_nano_usd)=COUNT(*) THEN SUM(cost_nano_usd) END AS costNanoUsd
-       FROM account_ai_usage
-       WHERE owner_user_id=? AND recorded_at>=? AND recorded_at<=?
-       GROUP BY task`,
-    ).all(ownerUserId, start, asOf) as Array<{
-      task: UsageTask;
-      quantity: number | null;
-      costNanoUsd: number | null;
-    }>;
-    const total = groups.length > 0 && groups.every(row => row.costNanoUsd !== null)
-      ? groups.reduce((sum, row) => sum + (row.costNanoUsd ?? 0), 0) / 1_000_000_000
-      : null;
-    return {
-      hasActivity: groups.length > 0,
-      estimatedUsd: total,
-      tasks: usageTasks.map(task => {
-        const group = groups.find(row => row.task === task);
-        return {
-          task,
-          quantity: group ? group.quantity : 0,
-          estimatedUsd: group?.costNanoUsd == null ? null : group.costNanoUsd / 1_000_000_000,
-        };
-      }),
-    };
+         SUM(CASE WHEN NOT reply_only THEN cost_nano_usd END) AS costNanoUsd,
+         SUM(cost_nano_usd IS NULL) AS unpricedCount,
+         SUM(1 - reply_only) AS callCount
+       FROM entries
+       GROUP BY task,provider,model`,
+    ).all(ownerUserId, start, asOf) as UsageGroup[];
+    return summarizeAiUsage(groups);
   }
   addBackfilledThumbnail(input: {
     captureId: string;
@@ -3812,6 +3791,8 @@ export class JobStore {
     CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,capture_id TEXT NOT NULL REFERENCES captures(id) ON DELETE CASCADE,kind TEXT NOT NULL,path TEXT NOT NULL,mime_type TEXT NOT NULL,size_bytes INTEGER NOT NULL,position INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS idx_assets_capture_kind ON assets(capture_id,kind);
     CREATE TABLE IF NOT EXISTS job_events(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,status TEXT NOT NULL,message TEXT,failure_code TEXT,created_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_job_events_video_saved ON job_events(job_id,created_at)
+      WHERE status='processing' AND message='Video saved';
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,username TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,role TEXT NOT NULL,created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS account_ai_usage(
       id INTEGER PRIMARY KEY,
@@ -3819,7 +3800,9 @@ export class JobStore {
       task TEXT NOT NULL CHECK(task IN ('transcription','analysis','ask')),
       quantity REAL CHECK(quantity>=0),
       cost_nano_usd INTEGER CHECK(cost_nano_usd>=0),
-      recorded_at TEXT NOT NULL
+      recorded_at TEXT NOT NULL,
+      provider TEXT CHECK(provider IN ('openai','cerebras')),
+      model TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_account_ai_usage_month ON account_ai_usage(owner_user_id,recorded_at);
     CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,created_at TEXT NOT NULL);
@@ -3878,8 +3861,9 @@ export class JobStore {
       this.database.exec(
         "ALTER TABLE ai_task_selections ADD COLUMN analysis_thinking_level TEXT CHECK(analysis_thinking_level IN ('minimal','low','medium','high'))",
       );
-    // Additive nullable columns preserve existing persisted account and chat data.
-    for (const [table, columns] of Object.entries({
+    // Check and add nullable columns under one write lock. Preview replicas
+    // can start against the same existing database at the same time.
+    const nullableColumns = {
       users: {
         ask_sources_panel: "INTEGER",
         send_with: "TEXT CHECK(send_with IN ('enter','mod-enter'))",
@@ -3900,17 +3884,24 @@ export class JobStore {
         ask_model: "TEXT",
         ask_thinking_level: "TEXT",
       },
-    })) {
-      const existing = this.database
-        .prepare(`PRAGMA table_info(${table})`)
-        .all() as Array<{ name: string }>;
-      for (const [column, definition] of Object.entries(columns)) {
-        if (!existing.some((item) => item.name === column))
-          this.database.exec(
-            `ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`,
-          );
+      account_ai_usage: {
+        provider: "TEXT CHECK(provider IN ('openai','cerebras'))",
+        model: "TEXT",
+      },
+    };
+    this.database.transaction(() => {
+      for (const [table, columns] of Object.entries(nullableColumns)) {
+        const existing = this.database
+          .prepare(`PRAGMA table_info(${table})`)
+          .all() as Array<{ name: string }>;
+        for (const [column, definition] of Object.entries(columns)) {
+          if (!existing.some((item) => item.name === column))
+            this.database.exec(
+              `ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`,
+            );
+        }
       }
-    }
+    }).immediate();
     if (!hadTaskSelections)
       this.database.exec(`
         INSERT OR IGNORE INTO ai_task_selections(user_id,transcription_provider,transcription_model,analysis_provider,analysis_model,analysis_thinking_level,updated_at)

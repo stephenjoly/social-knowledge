@@ -132,11 +132,18 @@ and transferring a file to a phone; it does not imply one-click social sign-in.
 
 Settings → Usage & storage shows each signed-in account its calendar-month
 transcription time, analysis runs, Ask AI replies, and estimated USD spend.
-Provider calls during capture, reprocessing, Ask AI, and connection tests
-contribute recorded spend. The view distinguishes an unpriced request from
-an account with no recorded AI use. Storage shows the current count and logical
-bytes of saved originals, including pending and failed analysis copies. A video
-referenced by both a job and a published capture contributes once.
+Separate tables show spend by model and by task. Provider calls during capture,
+reprocessing, Ask AI, and connection tests contribute recorded spend. Activity
+logged before model tracking appears under **Model not recorded**. When costs
+are missing, the view shows the known subtotal as a partial estimate.
+
+Storage shows the current count and logical bytes of saved originals, including
+pending and failed analysis copies. A video referenced by both a job and a
+published capture contributes once. The weekly chart groups originals still
+saved today into four seven-day periods ending today in the viewer’s time zone.
+Files without a reliable save date still count toward current storage. The
+resolution chart groups original bytes by the video’s shorter edge and includes
+the storage used by originals without recorded dimensions.
 
 ## Ask behavior
 

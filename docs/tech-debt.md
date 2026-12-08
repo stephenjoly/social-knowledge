@@ -6,6 +6,17 @@ Each entry should name the affected area, evidence, impact, desired end state, a
 
 ## Current items
 
+### Verify staging push-hook deployment delivery
+
+On 2026-12-08, merging #107 passed GitHub CI but did not enqueue a native staging
+deployment, despite the Application's enabled push deployment setting. Acceptance
+used an explicit supported Dokploy deployment of the exact staging SHA. The cause
+was not established and automatic hook delivery was not proven. Production's
+Compose owner intentionally uses explicit digest promotion and is unaffected.
+
+Removal test: trace one authorized staging push through the GitHub/Dokploy hook
+and queue, then verify the resulting live source identity without a manual deploy.
+
 ### Note-viewer scrollbar geometry acceptance
 
 Local Chromium review on 2026-12-06 reproduced five failures on both staging

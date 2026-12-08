@@ -1,6 +1,6 @@
 # Optional administrator-managed WireGuard downloads
 
-Status: implemented and tested in an isolated Dokploy preview; draft PR awaits review
+Status: complete; promoted through staging and deployed with production VPN disabled
 Owner: Codex / Stephen
 Started: 2026-12-07
 
@@ -55,7 +55,11 @@ workspace contains unrelated capture-video work and an active reviewer.
 - [x] Provide a loopback synthetic preview, review instructions and durable documentation.
 - [x] Publish the approved feature branch, [issue #105](https://github.com/stephenjoly/social-knowledge/issues/105) and [draft PR #107](https://github.com/stephenjoly/social-knowledge/pull/107).
 - [x] Verify an explicitly authorized provider profile and media download in an isolated Dokploy preview.
-- [ ] Complete human review and staged promotion; production rollout requires authorization.
+- [x] Complete human review and staged promotion; explicitly authorized production release #115 deployed on 2026-12-08.
+
+Production's optional protection remains disabled with no saved profile. The
+separate [production rollout record](wireguard-production-rollout.md)
+records the handoff evidence and successful, explicitly approved content checks.
 
 ## Decisions
 
