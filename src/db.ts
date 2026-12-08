@@ -1,7 +1,9 @@
 import Database from "better-sqlite3";
 import { ASK_STALE_ATTEMPT_MS } from "./ask-limits.js";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { savedVideoSchema, type SavedVideo } from "./archive.js";
+import { usageTasks, type UsageTask } from "./types.js";
 import type {
   AnalysisResult,
   AssetKind,
@@ -1671,6 +1673,85 @@ export class JobStore {
           .get(assetPath) as { count: number }
       ).count,
     );
+  }
+  videoStorage(ownerUserId: string) {
+    // A retained source can be visible through both its job and its published
+    // asset. Older captures may only have the asset, and unfinished jobs may
+    // only have the retained source.
+    const files = this.database.prepare(
+      `SELECT a.path, a.size_bytes AS sizeBytes, NULL AS jobId, NULL AS fileName
+         FROM captures c JOIN assets a ON a.capture_id=c.id
+         WHERE c.owner_user_id=@ownerUserId AND a.kind='video'
+       UNION ALL
+       SELECT NULL AS path, v.size_bytes AS sizeBytes, v.job_id AS jobId, v.file_name AS fileName
+         FROM saved_job_videos v JOIN jobs j ON j.id=v.job_id
+         WHERE j.owner_user_id=@ownerUserId`,
+    ).all({ ownerUserId }) as Array<
+      { path: string; sizeBytes: number; jobId: null; fileName: null } |
+      { path: null; sizeBytes: number; jobId: string; fileName: string }
+    >;
+    const published = new Map<string, number>();
+    const publishedSources = new Set<string>();
+    for (const file of files) {
+      if (file.path === null) continue;
+      published.set(file.path, Math.max(published.get(file.path) ?? 0, file.sizeBytes));
+      // Published assets can reference a source under a different job. The
+      // retained source's identity comes from its original directory and name.
+      const { dir, base } = path.parse(file.path);
+      publishedSources.add(path.join(path.basename(dir), base));
+    }
+    let videoCount = published.size;
+    let sizeBytes = [...published.values()].reduce((total, bytes) => total + bytes, 0);
+    for (const file of files) {
+      if (file.path !== null || publishedSources.has(path.join(file.jobId, file.fileName))) continue;
+      videoCount++;
+      sizeBytes += file.sizeBytes;
+    }
+    return { videoCount, sizeBytes };
+  }
+
+  recordAiUsage(input: {
+    ownerUserId: string;
+    task: UsageTask;
+    quantity: number | null;
+    costNanoUsd: number | null;
+    recordedAt?: string;
+  }) {
+    this.database.prepare(
+      `INSERT INTO account_ai_usage(owner_user_id,task,quantity,cost_nano_usd,recorded_at)
+       VALUES(?,?,?,?,?)`,
+    ).run(input.ownerUserId, input.task, input.quantity, input.costNanoUsd,
+      input.recordedAt ?? new Date().toISOString());
+  }
+
+  aiUsage(ownerUserId: string, start: string, asOf: string) {
+    const groups = this.database.prepare(
+      `SELECT task,
+         CASE WHEN COUNT(quantity)=COUNT(*) THEN SUM(quantity) END AS quantity,
+         CASE WHEN COUNT(cost_nano_usd)=COUNT(*) THEN SUM(cost_nano_usd) END AS costNanoUsd
+       FROM account_ai_usage
+       WHERE owner_user_id=? AND recorded_at>=? AND recorded_at<=?
+       GROUP BY task`,
+    ).all(ownerUserId, start, asOf) as Array<{
+      task: UsageTask;
+      quantity: number | null;
+      costNanoUsd: number | null;
+    }>;
+    const total = groups.length > 0 && groups.every(row => row.costNanoUsd !== null)
+      ? groups.reduce((sum, row) => sum + (row.costNanoUsd ?? 0), 0) / 1_000_000_000
+      : null;
+    return {
+      hasActivity: groups.length > 0,
+      estimatedUsd: total,
+      tasks: usageTasks.map(task => {
+        const group = groups.find(row => row.task === task);
+        return {
+          task,
+          quantity: group ? group.quantity : 0,
+          estimatedUsd: group?.costNanoUsd == null ? null : group.costNanoUsd / 1_000_000_000,
+        };
+      }),
+    };
   }
   addBackfilledThumbnail(input: {
     captureId: string;
@@ -3663,8 +3744,18 @@ export class JobStore {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_captures_platform_source ON captures(owner_user_id,platform,source_id);
     CREATE INDEX IF NOT EXISTS idx_captures_owner_created ON captures(owner_user_id,created_at DESC,id DESC);
     CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,capture_id TEXT NOT NULL REFERENCES captures(id) ON DELETE CASCADE,kind TEXT NOT NULL,path TEXT NOT NULL,mime_type TEXT NOT NULL,size_bytes INTEGER NOT NULL,position INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_assets_capture_kind ON assets(capture_id,kind);
     CREATE TABLE IF NOT EXISTS job_events(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,status TEXT NOT NULL,message TEXT,failure_code TEXT,created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,username TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,role TEXT NOT NULL,created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS account_ai_usage(
+      id INTEGER PRIMARY KEY,
+      owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      task TEXT NOT NULL CHECK(task IN ('transcription','analysis','ask')),
+      quantity REAL CHECK(quantity>=0),
+      cost_nano_usd INTEGER CHECK(cost_nano_usd>=0),
+      recorded_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_account_ai_usage_month ON account_ai_usage(owner_user_id,recorded_at);
     CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,created_at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS idx_sessions_hash ON sessions(token_hash);
     CREATE TABLE IF NOT EXISTS invitations(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL UNIQUE,role TEXT NOT NULL CHECK(role IN ('member','admin')),created_by_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL,expires_at TEXT NOT NULL,consumed_at TEXT,consumed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,revoked_at TEXT);

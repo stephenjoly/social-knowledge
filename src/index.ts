@@ -54,6 +54,7 @@ const worker = new JobWorker(
     processor: new MediaProcessor(undefined, { maxDurationSeconds: config.maxDurationSeconds }),
     transcriber: new Transcriber(
       (userId) => aiProviders.client(userId, "openai").client,
+      (userId, model, usage, audioSeconds) => aiProviders.recordTranscription(userId, model, usage, audioSeconds),
     ),
     translator: new Translator(generationClient, config),
     analyzer: createVideoAnalyzer(aiProviders, config),

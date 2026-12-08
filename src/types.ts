@@ -110,8 +110,12 @@ export interface DownloadResult {
   metadata: DownloadMetadata;
 }
 
+export const usageTasks = ["transcription", "analysis", "ask"] as const;
+export type UsageTask = (typeof usageTasks)[number];
+
 export interface ProcessedMedia extends DownloadResult {
   audioPath: string | null;
+  audioDurationSeconds?: number;
   framePaths: string[];
   frameGallery?: ProcessedFrameGallery;
   /** Actual sampled timestamps, retained with image paths through analysis. */

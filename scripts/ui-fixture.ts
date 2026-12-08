@@ -16,6 +16,12 @@ export const fixtureAccount = {
 
 export const savedVideoFixtureTitle = "Retained synthetic Reel";
 
+export function seedUsageReview(store: JobStore, ownerUserId: string) {
+  store.recordAiUsage({ ownerUserId, task: "transcription", quantity: 104 * 60, costNanoUsd: 320_000_000 });
+  store.recordAiUsage({ ownerUserId, task: "analysis", quantity: 31, costNanoUsd: 1_610_000_000 });
+  store.recordAiUsage({ ownerUserId, task: "ask", quantity: 42, costNanoUsd: 450_000_000 });
+}
+
 export async function seedSavedVideoFailure(store: JobStore, config: AppConfig, ownerUserId: string) {
   const url = normalizeSubmissionUrl("https://www.instagram.com/reel/synthetic-retained-video/");
   const { job } = store.createOrGet({

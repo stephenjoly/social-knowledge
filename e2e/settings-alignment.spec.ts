@@ -9,6 +9,7 @@ import { EventHub } from "../src/events.js";
 import { testConfig } from "../test/helpers.js";
 import { createHash } from "node:crypto";
 import { shortcutDownloads } from "../web/shortcut-downloads.js";
+import { seedSavedVideoFailure, seedUsageReview } from "../scripts/ui-fixture.js";
 
 const port = 8803;
 let root = "";
@@ -52,7 +53,7 @@ test("settings topics share one content column and reflow without horizontal ove
   const baseline = await geometry();
   await expect.poll(async () => (await page.locator(".sm-dialog").boundingBox())!.width).toBe(900);
   expect(baseline[0]!.width).toBeCloseTo(612, 0);
-  const topics = [["ai", "AI & models"], ["connections", "Connections"], ["api", "API keys"], ["data", "Data & export"], ["people", "People & access"], ["overview", "My account"]] as const;
+  const topics = [["ai", "AI & models"], ["connections", "Connections"], ["api", "API keys"], ["data", "Data & export"], ["usage", "Usage & storage"], ["people", "People & access"], ["overview", "My account"]] as const;
   for (const [topic, heading] of topics) {
     await openTopic(page, topic, heading);
     expect(await geometry()).toEqual(baseline);
@@ -69,6 +70,52 @@ test("settings topics share one content column and reflow without horizontal ove
   }
 });
 
+test("Usage & storage shows owned usage, unavailable estimates, and phone navigation", async ({ page }) => {
+  const owner = store.createUser("usage-review", await hash("a-strong-qa-password"), "member");
+  await page.setViewportSize({ width: 1440, height: 1020 });
+  await page.goto(`http://127.0.0.1:${port}/app?settings=usage`);
+  await page.getByLabel("Username").fill(owner.username);
+  await page.getByLabel("Password").fill("a-strong-qa-password");
+  await page.getByRole("button", { name: "Continue" }).click();
+  const modal = page.getByRole("dialog", { name: "Settings" });
+  const ai = modal.getByRole("region", { name: "AI usage" });
+  const videos = modal.getByRole("region", { name: "Video storage" });
+  await expect(ai).toContainText("No AI activity recorded this month");
+  await expect(videos).toContainText("No saved videos yet");
+
+  seedUsageReview(store, owner.id);
+  await seedSavedVideoFailure(store, testConfig(root), owner.id);
+  await modal.getByRole("button", { name: "Data & export" }).click();
+  await modal.getByRole("button", { name: "Usage & storage" }).click();
+  await expect(ai.getByText("US$2.38", { exact: true })).toBeVisible();
+  await expect(ai).toContainText("104 minutes");
+  await expect(ai).toContainText("31 runs");
+  await expect(ai).toContainText("42 replies");
+  await expect(videos).toContainText("1 saved video");
+
+  store.recordAiUsage({ ownerUserId: owner.id, task: "analysis", quantity: 1, costNanoUsd: null });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTopic(page, "usage", "Usage & storage");
+  await expect(ai.getByText("Estimate unavailable", { exact: true })).toBeVisible();
+  await expect(ai).toContainText("32 runs");
+  await expect(videos).toContainText("1 saved video");
+  const topic = modal.getByRole("button", { name: "Usage & storage" });
+  await expect(topic).toHaveAttribute("aria-current", "page");
+  await expect(topic).toBeInViewport({ ratio: 1 });
+  await page.evaluate(async () => { await document.fonts.ready; });
+  await expect.poll(() => topic.evaluate(button => {
+    const right = button.getBoundingClientRect().right;
+    const rail = button.closest("nav")!.getBoundingClientRect();
+    return right <= rail.right - 8;
+  })).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.route("**/api/v1/account/usage?*", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.reload();
+  await expect(modal.getByText("Usage and storage could not be loaded.")).toBeVisible();
+  await modal.getByRole("button", { name: "Try again" }).click();
+  await expect(videos).toContainText("1 saved video");
+});
 
 test("signed-in users can download the signed Shortcut from API key settings", async ({ page }) => {
   await page.goto(`http://127.0.0.1:${port}/app`);

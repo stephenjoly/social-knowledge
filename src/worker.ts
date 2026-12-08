@@ -206,6 +206,7 @@ export class JobWorker {
             media.audioPath,
             job.ownerUserId,
             job.transcriptionModel ?? this.config.transcriptionModel,
+            media.audioDurationSeconds,
           );
 
           this.services.store.setStatus(job.id, "translating");

@@ -48,7 +48,7 @@ Chat search opens a collapsed sidebar or mobile menu before taking focus. Typing
 
 The account-row gear and Command/Ctrl+, open Settings over the current page.
 Its sections are My account, AI & models, Connections, API keys, Data & export,
-and People & access for administrators. Closing restores the underlying page and
+and Usage & storage. Administrators also have People & access. Closing restores the underlying page and
 focus; browser Back closes the modal. Links use `?settings=<topic>` and legacy
 Settings links remain supported. Unsaved drafts show Save changes and Discard
 controls and require confirmation before closing. Phones use a full-screen modal.
@@ -127,6 +127,16 @@ Setup guidance distinguishes connecting credentials, assigning tasks, saving dra
 changes, and explicitly testing saved settings. Task assignments and Save remain
 discoverable on phones. Connection help describes the manual cookie-file workflow
 and transferring a file to a phone; it does not imply one-click social sign-in.
+
+## Usage and storage
+
+Settings → Usage & storage shows each signed-in account its calendar-month
+transcription time, analysis runs, Ask AI replies, and estimated USD spend.
+Provider calls during capture, reprocessing, Ask AI, and connection tests
+contribute recorded spend. The view distinguishes an unpriced request from
+an account with no recorded AI use. Storage shows the current count and logical
+bytes of saved originals, including pending and failed analysis copies. A video
+referenced by both a job and a published capture contributes once.
 
 ## Ask behavior
 
