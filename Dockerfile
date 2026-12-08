@@ -34,3 +34,11 @@ RUN mkdir -p /data /vault /media && chown -R node:node /data /vault /media
 USER node
 EXPOSE 8787
 CMD ["node", "dist/index.js"]
+
+# Disposable Dokploy acceptance resource only; the ordinary image omits this CLI.
+FROM runtime AS vpn-proof
+ARG VCS_REF
+LABEL org.opencontainers.image.revision=$VCS_REF
+COPY scripts/vpn-dokploy-proof.mjs /opt/social-knowledge/vpn-proof.mjs
+
+FROM runtime AS production

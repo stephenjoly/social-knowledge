@@ -77,6 +77,12 @@ Staging never mounts production volumes or production social-cookie files. It us
 
 ## Preview links
 
+Optional WireGuard permissions need a Dokploy Compose resource on the installed
+v0.30.8 deployment: its native Application model cannot persist the required
+Linux capabilities. The separately approved [isolated VPN deployment proof](dokploy-vpn-proof.md)
+uses its own branch, domain, volumes and secrets. It does not replace Application
+previews or authorize a staging/production migration.
+
 GitHub Actions validates every pull request and pushes to `staging` and `main`. Dokploy clones the repository and builds the root Dockerfile locally; GitHub does not publish runtime container images. Permanent staging follows `staging`. Only feature PRs targeting `staging` receive collaborator-authorized disposable previews. All previews intentionally share staging's synthetic SQLite database, vault, and media volumes. Their runtime credentials come from the preview environment settings. Release PRs reuse permanent staging and must not create another preview. Staging and previews never mount production storage or credentials.
 
 Preview writes are visible to staging and other previews. Use task-specific synthetic accounts and fixtures, preserve other tasks' data, and coordinate resets or incompatible schema changes. A preview container is disposable; removing it does not imply its shared data can be deleted.
