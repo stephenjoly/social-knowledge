@@ -1,0 +1,46 @@
+# Standalone production Compose resource. Promote an accepted staging image.
+# Dokploy supplies the environment, HTTPS domain and isolated network.
+services:
+  social-knowledge:
+    image: ${RELEASE_IMAGE_REPOSITORY:?Set the accepted image repository}@sha256:${RELEASE_IMAGE_SHA256:?Set its 64-character SHA256 digest}
+    user: "0:0"
+    command: ["python3", "/opt/social-knowledge/vpn-supervisor.py"]
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, SYS_ADMIN, SETUID, SETGID, NET_BIND_SERVICE, KILL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=256m
+    env_file:
+      - .env
+    expose: ["8787"]
+    volumes:
+      - data:/data
+      - vault:/vault
+      - media:/media
+      - type: bind
+        source: ${FACEBOOK_COOKIES_HOST_PATH:?Set the existing cookie source}
+        target: ${FACEBOOK_COOKIES_TARGET:?Set its existing container target}
+        read_only: true
+        bind:
+          create_host_path: false
+    stop_grace_period: 30s
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8787/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: local
+volumes:
+  data:
+    external: true
+    name: ${DATA_VOLUME_NAME:?Set the existing production database volume}
+  vault:
+    external: true
+    name: ${VAULT_VOLUME_NAME:?Set the existing production vault volume}
+  media:
+    external: true
+    name: ${MEDIA_VOLUME_NAME:?Set the current NAS-backed media volume}
