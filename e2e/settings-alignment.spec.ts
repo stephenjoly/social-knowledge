@@ -88,15 +88,23 @@ test("Usage & storage shows owned usage, unavailable estimates, and phone naviga
   await modal.getByRole("button", { name: "Data & export" }).click();
   await modal.getByRole("button", { name: "Usage & storage" }).click();
   await expect(ai.getByText("US$2.38", { exact: true })).toBeVisible();
+  const modelTable = ai.getByRole("table", { name: "Spend by model" });
+  const taskTable = ai.getByRole("table", { name: "Spend by task" });
+  await expect(modelTable.getByRole("row", { name: /gpt-6.1-sol/ })).toContainText("US$1.29");
+  await expect(modelTable.getByRole("row", { name: /Model not recorded/ })).toContainText("US$0.22");
+  await expect(taskTable.getByRole("row", { name: /Analysis/ })).toContainText("US$1.61");
   await expect(ai).toContainText("104 minutes");
   await expect(ai).toContainText("31 runs");
   await expect(ai).toContainText("42 replies");
   await expect(videos).toContainText("1 saved video");
+  await expect(videos.getByRole("list", { name: "Weekly storage additions" }).getByRole("listitem")).toHaveCount(4);
+  await expect(videos.getByRole("row", { name: /Below 720p/ })).toContainText("100%");
 
   store.recordAiUsage({ ownerUserId: owner.id, task: "analysis", quantity: 1, costNanoUsd: null });
   await page.setViewportSize({ width: 390, height: 844 });
   await openTopic(page, "usage", "Usage & storage");
-  await expect(ai.getByText("Estimate unavailable", { exact: true })).toBeVisible();
+  await expect(ai.getByText("Known spend this month", { exact: true })).toBeVisible();
+  await expect(ai.getByText("The partial estimate excludes activity whose cost is unavailable.")).toBeVisible();
   await expect(ai).toContainText("32 runs");
   await expect(videos).toContainText("1 saved video");
   const topic = modal.getByRole("button", { name: "Usage & storage" });

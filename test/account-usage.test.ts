@@ -22,7 +22,7 @@ function videoJob(store: JobStore, ownerUserId: string, slug: string) {
   return store.createOrGet({ ownerUserId, sourceUrl: url, normalizedUrl: url, sourceHash: slug }).job;
 }
 
-function saveVideo(store: JobStore, job: ReturnType<typeof videoJob>, sizeBytes: number) {
+function saveVideo(store: JobStore, job: ReturnType<typeof videoJob>, sizeBytes: number, shortEdgePixels?: number) {
   const fileName = `source-${randomUUID()}.mp4`;
   store.setStatus(job.id, "processing");
   store.saveJobVideo(job.ownerUserId, job.id, {
@@ -30,6 +30,7 @@ function saveVideo(store: JobStore, job: ReturnType<typeof videoJob>, sizeBytes:
       id: job.id, platform: "instagram", title: null, description: null,
       uploader: null, uploaderUrl: null, webpageUrl: job.sourceUrl,
       uploadDate: null, durationSeconds: 1, comments: [],
+      ...(shortEdgePixels === undefined ? {} : { shortEdgePixels }),
     },
   });
   return fileName;
@@ -61,24 +62,30 @@ it("reports the viewer’s month and counts each owned original across saved and
     const record = (ownerUserId: string, recordedAt: string, costNanoUsd: number) =>
       store.recordAiUsage({ ownerUserId, recordedAt, task: "transcription", quantity: 120, costNanoUsd });
     record(owner.id, "2026-11-01T03:59:59.999Z", 500_000_000);
-    record(owner.id, "2026-11-01T04:00:00.000Z", 320_000_000);
+    store.recordAiUsage({
+      ownerUserId: owner.id, recordedAt: "2026-11-01T04:00:00.000Z", task: "transcription",
+      quantity: 120, costNanoUsd: 320_000_000, model: { provider: "openai", model: "gpt-4o-mini-transcribe" },
+    });
     record(owner.id, "2026-12-01T04:20:00.000Z", 10_000_000);
     record(owner.id, "2026-12-01T04:50:00.001Z", 700_000_000);
     record(other.id, "2026-11-20T12:00:00.000Z", 4_500_000_000);
 
     const saved = videoJob(store, owner.id, "saved");
-    const savedName = saveVideo(store, saved, 300);
+    const savedName = saveVideo(store, saved, 300, 1080);
+    store.database.prepare("UPDATE job_events SET created_at=? WHERE job_id=? AND message='Video saved'")
+      .run("2026-11-23T04:59:59.999Z", saved.id);
     const sameFile = `/private/fixture/media/2026/12/${saved.id}/${savedName}`;
     publishVideo(store, saved, sameFile, 300);
     publishVideo(store, videoJob(store, owner.id, "alias"), sameFile, 300);
     publishVideo(store, videoJob(store, owner.id, "legacy"), "/private/fixture/legacy.mp4", 200);
     const alternate = videoJob(store, owner.id, "unpublished-alias");
-    const alternateName = saveVideo(store, alternate, 50);
+    const alternateName = saveVideo(store, alternate, 50, 720);
     publishVideo(store, videoJob(store, owner.id, "published-alias"),
       `/private/fixture/media/${alternate.id}/${alternateName}`, 50);
     const failed = videoJob(store, owner.id, "failed");
-    saveVideo(store, failed, 100);
+    saveVideo(store, failed, 100, 719);
     store.setStatus(failed.id, "failed");
+    store.database.prepare("DELETE FROM job_events WHERE job_id=? AND message='Video saved'").run(failed.id);
     saveVideo(store, videoJob(store, other.id, "other"), 800);
 
     expect((await app.inject("/api/v1/account/usage")).statusCode).toBe(401);
@@ -92,13 +99,33 @@ it("reports the viewer’s month and counts each owned original across saved and
       ai: {
         hasActivity: true,
         estimatedUsd: 0.33,
+        models: [
+          { provider: "openai", model: "gpt-4o-mini-transcribe", estimatedUsd: 0.32, tasks: ["transcription"] },
+          { provider: null, model: null, estimatedUsd: 0.01, tasks: ["transcription"] },
+        ],
         tasks: [
           { task: "transcription", quantity: 240, estimatedUsd: 0.33 },
           { task: "analysis", quantity: 0, estimatedUsd: null },
           { task: "ask", quantity: 0, estimatedUsd: null },
         ],
       },
-      videoStorage: { videoCount: 4, sizeBytes: 650 },
+      videoStorage: {
+        videoCount: 4,
+        sizeBytes: 650,
+        weeks: [
+          { start: "2026-11-03T05:00:00.000Z", sizeBytes: 0 },
+          { start: "2026-11-10T05:00:00.000Z", sizeBytes: 0 },
+          { start: "2026-11-17T05:00:00.000Z", sizeBytes: 300 },
+          { start: "2026-11-24T05:00:00.000Z", end: "2026-11-30T05:00:00.000Z", sizeBytes: 250 },
+        ],
+        resolutions: {
+          "1080-and-up": { videoCount: 1, sizeBytes: 300 },
+          "720-to-1079": { videoCount: 1, sizeBytes: 50 },
+          "below-720": { videoCount: 1, sizeBytes: 100 },
+          unknown: { videoCount: 1, sizeBytes: 200 },
+        },
+        undated: { videoCount: 1, sizeBytes: 100 },
+      },
     });
     expect(result.body).not.toContain("/private/fixture");
   } finally {
@@ -115,19 +142,33 @@ it("adds usage recording to an existing database and keeps an unpriced event dis
   const id = randomUUID();
   const start = "2026-12-01T00:00:00.000Z", end = "2026-12-31T23:59:59.000Z";
   legacy.prepare("INSERT INTO users VALUES(?,?,?,?,?)").run(id, "legacy-account", "unused", "member", start);
+  legacy.exec(`CREATE TABLE account_ai_usage(
+    id INTEGER PRIMARY KEY, owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    task TEXT NOT NULL, quantity REAL, cost_nano_usd INTEGER, recorded_at TEXT NOT NULL
+  )`);
+  legacy.prepare("INSERT INTO account_ai_usage(owner_user_id,task,quantity,cost_nano_usd,recorded_at) VALUES(?,?,?,?,?)")
+    .run(id, "ask", 1, 50_000_000, start);
   legacy.close();
   try {
     const store = new JobStore(filename);
     try {
-      expect(store.aiUsage(id, start, end)).toMatchObject({ hasActivity: false, estimatedUsd: null });
-      store.recordAiUsage({ ownerUserId: id, task: "analysis", quantity: 2, costNanoUsd: null, recordedAt: start });
-      store.recordAiUsage({ ownerUserId: id, task: "ask", quantity: 1, costNanoUsd: 50_000_000, recordedAt: start });
+      expect(store.aiUsage(id, "2026-11-01T00:00:00.000Z", "2026-11-30T00:00:00.000Z"))
+        .toMatchObject({ hasActivity: false, estimatedUsd: null, models: [] });
+      store.recordAiUsage({
+        ownerUserId: id, task: "analysis", quantity: 2, costNanoUsd: null, recordedAt: start,
+        model: { provider: "openai", model: "synthetic-unpriced" },
+      });
     } finally { store.close(); }
     const reopened = new JobStore(filename);
     try {
       expect(reopened.getUserById(id)?.username).toBe("legacy-account");
       expect(reopened.aiUsage(id, start, end)).toMatchObject({
-        hasActivity: true, estimatedUsd: null, tasks: [
+        hasActivity: true, estimatedUsd: null, knownEstimatedUsd: 0.05, unpricedCount: 1,
+        models: [
+          { model: null, estimatedUsd: 0.05 },
+          { model: "synthetic-unpriced", estimatedUsd: null, unpricedCount: 1 },
+        ],
+        tasks: [
           { task: "transcription", quantity: 0, estimatedUsd: null },
           { task: "analysis", quantity: 2, estimatedUsd: null },
           { task: "ask", quantity: 1, estimatedUsd: 0.05 },
@@ -210,13 +251,21 @@ it("records owner-scoped model calls and terminal stream usage while preserving 
     expect(replies).toEqual([["OpenAI reply"], ["Cerebras reply"]]);
     service.recordAskReply(first.id);
     service.recordAskReply(second.id);
-    expect(store.aiUsage(first.id, start, end).estimatedUsd).toBe(0.00051);
-    expect(store.aiUsage(first.id, start, end).tasks).toContainEqual({
+    const firstUsage = store.aiUsage(first.id, start, end);
+    const secondUsage = store.aiUsage(second.id, start, end);
+    expect(firstUsage.estimatedUsd).toBe(0.00051);
+    expect(firstUsage.tasks).toContainEqual(expect.objectContaining({
       task: "analysis", quantity: 1, estimatedUsd: 0.00034,
-    });
-    expect(store.aiUsage(second.id, start, end).tasks).toContainEqual({
+    }));
+    expect(firstUsage.models).toMatchObject([
+      { provider: "openai", model, tasks: ["analysis", "ask"], estimatedUsd: 0.00051 },
+    ]);
+    expect(secondUsage.models).toMatchObject([
+      { provider: "cerebras", model: "qwen-3.8-27b", tasks: ["ask"], estimatedUsd: 0.001139 },
+    ]);
+    expect(secondUsage.tasks).toContainEqual(expect.objectContaining({
       task: "ask", quantity: 1, estimatedUsd: 0.001139,
-    });
+    }));
     await read(first.id, "openai", model, "Unpriced");
     expect(store.aiUsage(first.id, start, end)).toMatchObject({ hasActivity: true, estimatedUsd: null });
     expect(store.aiUsage(second.id, start, end).estimatedUsd).toBe(0.001139);

@@ -123,14 +123,15 @@ function observeStream<T>(
 export function meterGenerationClient(
   client: OpenAI,
   provider: Provider,
-  record: (costNanoUsd: number | null) => void,
+  record: (model: string, costNanoUsd: number | null) => void,
 ) {
   const responses = client.responses.create.bind(client.responses);
   client.responses.create = ((
     input: Parameters<typeof responses>[0],
     options?: Parameters<typeof responses>[1],
   ) => {
-    const report = (usage: unknown) => record(generationEstimate(provider, input.model ?? "", usage));
+    const model = input.model ?? "";
+    const report = (usage: unknown) => record(model, generationEstimate(provider, model, usage));
     return responses(input, options)._thenUnwrap(result => {
       if (result instanceof Stream)
         return observeStream(client, result, event =>
@@ -147,7 +148,7 @@ export function meterGenerationClient(
     input: Parameters<typeof completions>[0],
     options?: Parameters<typeof completions>[1],
   ) => {
-    const report = (usage: unknown) => record(generationEstimate(provider, input.model, usage));
+    const report = (usage: unknown) => record(input.model, generationEstimate(provider, input.model, usage));
     return completions(input, options)._thenUnwrap(result => {
       if (result instanceof Stream)
         return observeStream(client, result, chunk => chunk.usage, report);

@@ -319,6 +319,17 @@
   display: none;
 }
 
+.st-usage {
+  --usage-blue: #3c82f6;
+  --usage-orange: #f19d38;
+  --usage-teal: #14b8a6;
+  --usage-unknown: #a1a1aa;
+}
+
+.sk-settings .st-usage-ai {
+  gap: 16px;
+}
+
 .sk-settings .st-usage .st-usage-row {
   min-height: 52px;
   gap: 8px 16px;
@@ -352,6 +363,208 @@
 .st-usage-note {
   font-size: var(--type-row-help);
   line-height: var(--leading-row-help);
+}
+
+.st-usage-spend,
+.st-usage-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.st-usage-subtitle {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--type-row-title);
+  font-weight: var(--weight-semibold);
+}
+
+.st-usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-usage-table :is(th, td) {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--hairline);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.st-usage-table th {
+  font-size: var(--type-row-title);
+  font-weight: var(--weight-medium);
+}
+
+.st-usage-table thead th {
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: var(--type-metadata);
+}
+
+.st-usage-spend .st-usage-table thead th:last-child {
+  padding-left: 4px;
+  white-space: nowrap;
+}
+
+.st-usage-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.st-usage-table :is(th, td):last-child {
+  width: 108px;
+  text-align: right;
+}
+
+.st-usage-table .st-usage-share-column {
+  width: 24%;
+  padding-inline: 0;
+}
+
+.st-usage-share-track {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--subtle);
+}
+
+.st-usage-share-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.st-usage-detail {
+  display: block;
+  color: var(--muted);
+  font-size: var(--type-row-help);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-row-help);
+}
+
+.st-usage-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.st-usage-chart-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.st-usage-chart-total {
+  flex: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-usage-weeks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+  font-size: var(--type-metadata);
+  font-variant-numeric: tabular-nums;
+}
+
+.st-usage-week-plot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 106px;
+  padding-inline: 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.st-usage-week-bar {
+  width: min(54px, 58%);
+  border-radius: 3px 3px 0 0;
+  background: var(--usage-blue);
+}
+
+.st-usage-week-date {
+  display: block;
+  padding: 4px 2px 0;
+  color: var(--muted);
+  text-wrap: balance;
+}
+
+.st-usage-resolution-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.st-usage-donut {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-usage-donut svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.st-usage-donut-label {
+  position: absolute;
+  inset: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+.st-usage-resolution-table {
+  flex: 1 1 300px;
+  min-width: 0;
+  table-layout: auto;
+  font-size: var(--type-row-help);
+}
+
+.st-usage-resolution-table thead th {
+  background: transparent;
+}
+
+.st-usage-resolution-table :is(th, td) {
+  padding: 6px 0 6px 8px;
+}
+
+.st-usage-resolution-table th:first-child {
+  padding-left: 0;
+  font-size: inherit;
+}
+
+.st-usage-resolution-table :is(th, td):not(:first-child) {
+  width: auto;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.st-usage-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
 }
 
 .st-usage-figure {
@@ -396,6 +609,18 @@
 
   .sk-settings .st-usage .st-usage-row:not(.st-usage-total) {
     min-height: 56px;
+  }
+
+  .st-usage-table :is(th, td):last-child {
+    width: 100px;
+  }
+
+  .st-usage-resolution-table :is(th, td):last-child {
+    width: auto;
+  }
+
+  .st-usage-table .st-usage-share-column {
+    width: 15%;
   }
 }
 

@@ -192,6 +192,7 @@ describe("media processor", () => {
       run = runner();
     const result = await new MediaProcessor(run).process(download);
     expect(result.audioPath).toBeNull();
+    expect(result.videoShortEdgePixels).toBe(32);
     expect(result.sampling).toEqual({
       framesPerSecond: 2,
       sampledFrameCount: 6,

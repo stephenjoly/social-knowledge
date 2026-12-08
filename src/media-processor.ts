@@ -356,6 +356,7 @@ export class MediaProcessor {
     return {
       ...download,
       audioPath,
+      videoShortEdgePixels: Math.min(video.width!, video.height!),
       ...(audioPath
         ? { audioDurationSeconds: Math.min(audioDuration.data ?? containerDuration, containerDuration) }
         : {}),
