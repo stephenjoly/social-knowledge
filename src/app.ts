@@ -1297,13 +1297,18 @@ export function buildApp(
       if (!timeZone) return reply.code(400).send({ error: "invalid_request" });
       const ownerUserId = auth.user(request)!.id;
       const now = Date.now();
-      const { year, month } = localDateParts(now, timeZone);
+      const { year, month, day } = localDateParts(now, timeZone);
       const start = localMidnight(year, month, 1, timeZone);
       const asOf = new Date(now).toISOString();
+      // Work in calendar days so the four seven-day buckets follow the viewer's DST changes.
+      const weeks = Array.from({ length: 4 }, (_, index) => ({
+        start: localMidnight(year, month, day - 27 + index * 7, timeZone),
+        end: localMidnight(year, month, day - 21 + index * 7, timeZone),
+      }));
       return {
         period: { start, asOf, timeZone },
         ai: store.aiUsage(ownerUserId, start, asOf),
-        videoStorage: store.videoStorage(ownerUserId),
+        videoStorage: store.videoStorage(ownerUserId, weeks, asOf),
       };
     });
     protectedApi.patch("/api/v1/account/profile", async (request, reply) => {

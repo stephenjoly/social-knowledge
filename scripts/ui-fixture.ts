@@ -17,9 +17,23 @@ export const fixtureAccount = {
 export const savedVideoFixtureTitle = "Retained synthetic Reel";
 
 export function seedUsageReview(store: JobStore, ownerUserId: string) {
-  store.recordAiUsage({ ownerUserId, task: "transcription", quantity: 104 * 60, costNanoUsd: 320_000_000 });
-  store.recordAiUsage({ ownerUserId, task: "analysis", quantity: 31, costNanoUsd: 1_610_000_000 });
-  store.recordAiUsage({ ownerUserId, task: "ask", quantity: 42, costNanoUsd: 450_000_000 });
+  store.recordAiUsage({
+    ownerUserId, task: "transcription", quantity: 104 * 60, costNanoUsd: 320_000_000,
+    model: { provider: "openai", model: "gpt-4o-mini-transcribe" },
+  });
+  store.recordAiUsage({
+    ownerUserId, task: "analysis", quantity: 24, costNanoUsd: 1_290_000_000,
+    model: { provider: "openai", model: "gpt-6.1-sol" },
+  });
+  store.recordAiUsage({
+    ownerUserId, task: "analysis", quantity: 5, costNanoUsd: 100_000_000,
+    model: { provider: "openai", model: "gpt-6-luna" },
+  });
+  store.recordAiUsage({
+    ownerUserId, task: "ask", quantity: 42, costNanoUsd: 450_000_000,
+    model: { provider: "openai", model: "gpt-6-luna" },
+  });
+  store.recordAiUsage({ ownerUserId, task: "analysis", quantity: 2, costNanoUsd: 220_000_000 });
 }
 
 export async function seedSavedVideoFailure(store: JobStore, config: AppConfig, ownerUserId: string) {
@@ -37,7 +51,7 @@ export async function seedSavedVideoFailure(store: JobStore, config: AppConfig, 
   store.setDisplayTitle(job.id, savedVideoFixtureTitle);
   store.setStatus(job.id, "processing");
   const { saved } = await new MediaArchive(config).saveVideo(job, {
-    workDir, videoPath, audioPath: null, thumbnailPath: null, framePaths: [],
+    workDir, videoPath, audioPath: null, thumbnailPath: null, framePaths: [], videoShortEdgePixels: 160,
     metadata: {
       id: "synthetic-retained-video", platform: "instagram", title: savedVideoFixtureTitle,
       description: null, uploader: null, uploaderUrl: null, webpageUrl: url.original,

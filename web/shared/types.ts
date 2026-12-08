@@ -277,18 +277,34 @@ export type AiTestState = {
 export type SettingsTopic =
   "overview" | "ai" | "connections" | "api" | "data" | "usage" | "account" | "people" | "network" | "all";
 
+type UsageEstimate = {
+  estimatedUsd: number | null;
+  knownEstimatedUsd: number | null;
+  unpricedCount: number;
+};
+
+type UsageTask = "transcription" | "analysis" | "ask";
+type VideoStorageAmount = { videoCount: number; sizeBytes: number };
+
 export type AccountUsage = {
   period: { start: string; asOf: string; timeZone: string };
-  ai: {
+  ai: UsageEstimate & {
     hasActivity: boolean;
-    estimatedUsd: number | null;
-    tasks: Array<{
-      task: "transcription" | "analysis" | "ask";
+    tasks: Array<UsageEstimate & {
+      task: UsageTask;
       quantity: number | null;
-      estimatedUsd: number | null;
+    }>;
+    models: Array<UsageEstimate & {
+      provider: "openai" | "cerebras" | null;
+      model: string | null;
+      tasks: UsageTask[];
     }>;
   };
-  videoStorage: { videoCount: number; sizeBytes: number };
+  videoStorage: VideoStorageAmount & {
+    weeks: Array<{ start: string; end: string; sizeBytes: number }>;
+    resolutions: Record<"1080-and-up" | "720-to-1079" | "below-720" | "unknown", VideoStorageAmount>;
+    undated: VideoStorageAmount;
+  };
 };
 
 export type AppTab = "inbox" | "library" | "ask" | "activity" | "capture" | "settings";

@@ -11,6 +11,10 @@ colors:
   dashboard-surface: "#ffffff"
   dashboard-border: "#e4e4e7"
   dashboard-muted: "#71717a"
+  usage-blue: "#3c82f6"
+  usage-orange: "#f19d38"
+  usage-teal: "#14b8a6"
+  usage-unknown: "#a1a1aa"
   paper: "#f7f4ee"
   paper-raised: "#fffdf9"
   paper-sunken: "#efeae0"
@@ -108,6 +112,9 @@ remain defined in its token source; they are not replaced by the docs palette.
 Paper, raised paper, sunken paper, and paper lines belong to landing/docs. Dashboard
 canvas, surface, border, and muted colors remain separate. Prefixes in the frontmatter
 name scope rather than introduce new CSS variables.
+
+Usage & storage uses blue for spend and weekly storage bars. The resolution chart
+adds orange and teal and keeps unknown values gray. Each mark has a labeled value.
 
 Only documentation switches to the `docs-dark-*` palette. Its action background uses
 paper, action text uses forest, focus uses marigold, and code text retains `docs-code-ink`.

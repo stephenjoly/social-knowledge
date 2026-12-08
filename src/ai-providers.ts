@@ -10,6 +10,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { AppConfig } from "./config.js";
 import type { JobStore } from "./db.js";
 import { meterGenerationClient, transcriptionMeasurement } from "./ai-usage.js";
+import type { RecordedUsageModel } from "./account-usage.js";
 import type { UsageTask } from "./types.js";
 
 const retiredOpenAiModel = (model: string) => /^gpt-5(?:$|[.-])/.test(model);
@@ -376,9 +377,10 @@ export class AiProviderService {
 
   private recordUsage(
     ownerUserId: string, task: UsageTask, quantity: number | null, costNanoUsd: number | null,
+    model?: RecordedUsageModel,
   ) {
     try {
-      this.store.recordAiUsage({ ownerUserId, task, quantity, costNanoUsd });
+      this.store.recordAiUsage({ ownerUserId, task, quantity, costNanoUsd, ...(model ? { model } : {}) });
       return true;
     } catch {
       // A telemetry failure must not repeat a billable call or hide its result.
@@ -393,7 +395,7 @@ export class AiProviderService {
 
   recordTranscription(userId: string, model: string, usage: unknown, audioSeconds?: number) {
     const { quantity, costNanoUsd } = transcriptionMeasurement(model, usage, audioSeconds);
-    this.recordUsage(userId, "transcription", quantity, costNanoUsd);
+    this.recordUsage(userId, "transcription", quantity, costNanoUsd, { provider: "openai", model });
   }
 
   enterUser(
@@ -794,7 +796,7 @@ export class AiProviderService {
             { signal, maxRetries: 0 },
           );
           const { costNanoUsd } = transcriptionMeasurement(selection.model, response.usage);
-          this.recordUsage(userId, "transcription", 0, costNanoUsd);
+          this.recordUsage(userId, "transcription", 0, costNanoUsd, { provider: "openai", model: selection.model });
           if (!response.text.trim())
             throw new DiagnosticFailure("invalid_response");
           return;
@@ -996,9 +998,10 @@ export class AiProviderService {
     const context = this.users.getStore();
     if (context?.userId === userId) {
       const task = context.usageTask ?? "analysis";
-      meterGenerationClient(client, provider, cost => {
+      meterGenerationClient(client, provider, (model, cost) => {
         const firstAnalysisCall = task === "analysis" && !context.diagnostic && !context.analysisCounted;
-        if (this.recordUsage(userId, task, firstAnalysisCall ? 1 : 0, cost) && firstAnalysisCall)
+        if (this.recordUsage(userId, task, firstAnalysisCall ? 1 : 0, cost, model ? { provider, model } : undefined)
+            && firstAnalysisCall)
           context.analysisCounted = true;
       });
     }
