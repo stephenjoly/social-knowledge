@@ -45,6 +45,11 @@ Compose configuration, arguments or logs. Inspect runtime state read-only.
 - [ ] Prove lifecycle persistence and unavailable-tunnel blocking.
 - [ ] Remove test credentials, record evidence and document the next boundary.
 
+Initial deployment passed the runtime permission/storage checks and connected the
+authorized profile. The first download check exposed a proof-runner mistake: it
+prefixed its UUID workdir, which the existing broker correctly rejected. The
+runner now uses the real queue's UUID grammar; no broker validation was relaxed.
+
 ## Decisions
 
 - 2026-12-07: Use regular Dokploy Compose, not Swarm stack mode. Keep native

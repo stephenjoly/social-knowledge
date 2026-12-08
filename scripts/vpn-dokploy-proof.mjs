@@ -15,6 +15,8 @@ const { DownloadNetworkStore } = await import("/app/dist/download-network-store.
 const { DownloadNetworkPaused, DownloadNetworkService } = await import("/app/dist/download-network.js");
 const { MediaDownloader } = await import("/app/dist/downloader.js");
 const { normalizeSocialUrl } = await import("/app/dist/url.js");
+const { failureCodes } = await import("/app/dist/failures.js");
+let phase = "startup";
 
 async function main() {
   assert.match(process.env.VPN_PROOF_RUN_ID ?? "", /^[a-zA-Z0-9-]{16,80}$/);
@@ -42,6 +44,7 @@ async function main() {
   }
   assert.equal(receipt.run, process.env.VPN_PROOF_RUN_ID);
   assert.match(receipt.id, /^[a-f0-9-]{36}$/);
+  phase = "state";
   const store = new JobStore(config.databasePath);
   try {
     const saved = new DownloadNetworkStore(store).read();
@@ -63,13 +66,16 @@ async function main() {
       summary.downloadBlocked = true;
     }
     if (mode === "download") {
+      phase = "download";
       assert.equal(state.enabled, true);
       assert.equal(state.ready, true);
       const url = normalizeSocialUrl(process.env.VPN_PROOF_SOURCE_URL ?? "").normalized;
-      const jobId = `vpn-proof-${randomUUID()}`;
+      // Match real queue IDs: the privileged broker accepts UUID workdirs only.
+      const jobId = randomUUID();
       const workDir = path.join(config.workDir, jobId);
       try {
         const result = await new MediaDownloader(config, undefined, network).download(jobId, url);
+        phase = "media-validation";
         const options = {
           extendEnv: false, env: { PATH: process.env.PATH, HOME: "/tmp", LANG: "C.UTF-8" },
           timeout: 30_000, maxBuffer: 1024 * 1024,
@@ -108,5 +114,10 @@ async function main() {
 
 // Avoid printing exception objects: subprocess failures can contain remote text.
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch(() => { console.error("vpn_proof_failed"); process.exitCode = 1; });
+  main().catch(error => {
+    const code = failureCodes.includes(error?.code) ? error.code
+      : error instanceof DownloadNetworkPaused ? "download_network_waiting" : "check_failed";
+    console.error(JSON.stringify({ vpnProofFailure: { phase, code } }));
+    process.exitCode = 1;
+  });
 }
