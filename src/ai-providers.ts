@@ -989,6 +989,8 @@ export class AiProviderService {
       throw new Error("model_unavailable");
     const client = new OpenAI({
       apiKey,
+      timeout: 180_000,
+      maxRetries: 1,
       ...(provider === "cerebras" ? { baseURL: definitions.cerebras.baseURL } : {}),
     });
     const context = this.users.getStore();

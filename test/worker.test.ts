@@ -81,8 +81,6 @@ describe("JobWorker", () => {
       sourceHash: "video-only",
     });
     const workDir = path.join(config.workDir, job.id);
-    await mkdir(workDir, { recursive: true });
-    await writeFile(path.join(workDir, "source.mp4"), "source video");
     const archiveDir = path.join(root, "archive");
     await mkdir(archiveDir, { recursive: true });
     const archivedAudioPath = path.join(archiveDir, "audio.mp3");
@@ -132,7 +130,12 @@ describe("JobWorker", () => {
         ],
       },
     };
-    const downloader = { download: vi.fn(async () => download) };
+    const writeDownload = async (result: DownloadResult) => {
+      await mkdir(result.workDir, { recursive: true });
+      await writeFile(result.videoPath, "source video");
+      return result;
+    };
+    const downloader = { download: vi.fn(() => writeDownload(download)) };
     const processor = { process: vi.fn(async () => media) };
     const transcriber = { transcribe: vi.fn(async () => "should not run") };
     const translator = {
@@ -264,9 +267,7 @@ describe("JobWorker", () => {
       thumbnailPath: archivedThumbnailPath,
       framePaths: [path.join(audioDownload.workDir, "frames", "001.jpg")],
     };
-    await mkdir(audioDownload.workDir, { recursive: true });
-    await writeFile(audioDownload.videoPath, "source video with audio");
-    downloader.download.mockResolvedValue(audioDownload);
+    downloader.download.mockImplementation(() => writeDownload(audioDownload));
     processor.process.mockResolvedValue(audioMedia);
     transcriber.transcribe.mockResolvedValue("Spoken words.");
     const audioWorker = new JobWorker(

@@ -612,6 +612,10 @@ describe("AI provider settings", () => {
             ? config.analysisModel
             : config.cerebrasAnalysisModel;
         expect(service.client(user.id, provider).model).toBe(expected);
+        expect(service.client(user.id, provider).client).toMatchObject({
+          timeout: 180_000,
+          maxRetries: 1,
+        });
         expect(service.settings(user.id).selections.analysis).toEqual({
           provider,
           model: expected,

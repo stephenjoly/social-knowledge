@@ -399,17 +399,22 @@ describe("AskService", () => {
   );
 
   it.each([
-    { answer: "Invented saved fact [1]", citedCaptureIds: [], sufficient: null },
+    [{ answer: "Invented saved fact [1]", citedCaptureIds: [], sufficient: null },
+      ["out_of_range_marker"], 1, 0],
+    [
     {
       answer: "Invented saved fact",
       citedCaptureIds: ["foreign-capture"],
       sufficient: null,
     },
-    { answer: "Hello", citedCaptureIds: [], sufficient: true },
-    { answer: "Hello", citedCaptureIds: [], sufficient: false },
-  ])(
-    "rejects fabricated citations or archive sufficiency on a natural reply: %j",
-    async (response) => {
+    ["unknown_declared_id", "inline_declared_mismatch"], 0, 1],
+    [{ answer: "Hello", citedCaptureIds: [], sufficient: true },
+      ["sufficiency_null_mismatch", "sufficient_without_citations"], 0, 0],
+    [{ answer: "Hello", citedCaptureIds: [], sufficient: false },
+      ["sufficiency_null_mismatch"], 0, 0],
+  ] as const)(
+    "rejects invalid natural replies with count-only citation diagnostics: %j",
+    async (response, reasons, markerCount, unknownCount) => {
       const store = new JobStore(":memory:");
       stores.push(store);
       const owner = store.createUser("natural-citations", "hash");
@@ -417,7 +422,7 @@ describe("AskService", () => {
       const turn = store.beginConversationTurn(
         owner.id,
         chat.id,
-        "Test",
+        "Private prompt",
         crypto.randomUUID(),
       );
       const create = vi
@@ -426,31 +431,75 @@ describe("AskService", () => {
           output_text: JSON.stringify({
             action: "respond",
             retrievalBypassReason: "greeting",
-            standaloneQuestion: "Test",
+            standaloneQuestion: "Private prompt",
             responseInstructions: "",
             referencedCaptureIds: [],
           }),
         })
         .mockResolvedValueOnce(streamedJson(response));
+      const warn = vi.fn();
       await expect(
         new AskService(
           { responses: { create } } as unknown as OpenAI,
           testConfig("/tmp/ask-invalid-natural"),
           store,
+          { warn },
         ).answer({
           userId: owner.id,
           conversationId: chat.id,
           assistantId: turn.assistantId,
-          question: "Test",
+          question: "Private prompt",
           signal: new AbortController().signal,
           onDelta: () => undefined,
         }),
       ).rejects.toThrow("invalid_citation");
+      expect(warn).toHaveBeenCalledExactlyOnceWith({
+        reasons,
+        archiveTurn: false,
+        sufficient: response.sufficient,
+        sourceCount: 0,
+        inlineCitationCount: markerCount,
+        declaredCitationCount: response.citedCaptureIds.length,
+        unknownDeclaredCount: unknownCount,
+        outOfRangeCount: markerCount,
+      }, "Ask citation validation failed");
       expect(
         store.getConversation(owner.id, chat.id)!.messages.at(-1)!.status,
       ).toBe("pending");
     },
   );
+
+  it("reports both an out-of-range archive marker and a sufficient reply without valid citations", async () => {
+    const store = new JobStore(":memory:");
+    stores.push(store);
+    const owner = store.createUser("archive-citations", "hash");
+    const question = "What did I save about espresso grinders?";
+    const capture = addCapture(store, owner.id, {
+      sourceHash: "archive-citations", title: "Espresso grinders",
+      synopsis: "Adjusting espresso grinders.", transcript: "A private grinder recommendation.",
+    });
+    const chat = store.createConversation(owner.id)!;
+    const turn = store.beginConversationTurn(owner.id, chat.id, question, crypto.randomUUID());
+    const create = vi.fn().mockResolvedValueOnce({ output_text: JSON.stringify({
+      action: "search_archive", standaloneQuestion: "espresso grinders",
+      responseInstructions: "Use saved sources.", referencedCaptureIds: [], retrievalBypassReason: null,
+    }) }).mockResolvedValueOnce(streamedJson({
+      answer: "A private grinder recommendation [99].", citedCaptureIds: [], sufficient: true,
+    }));
+    const warn = vi.fn();
+    const ask = new AskService({ responses: { create } } as unknown as OpenAI,
+      testConfig("/tmp/ask-invalid-archive"), store, { warn });
+    await expect(ask.answer({
+      userId: owner.id, conversationId: chat.id, assistantId: turn.assistantId, question,
+      signal: new AbortController().signal, onDelta: () => undefined,
+    })).rejects.toThrow("invalid_citation");
+    expect(JSON.stringify(create.mock.calls[1]?.[0].input)).toContain(capture.id);
+    expect(warn).toHaveBeenCalledExactlyOnceWith({
+      reasons: ["out_of_range_marker", "sufficient_without_citations"],
+      archiveTurn: true, sufficient: true, sourceCount: 1, inlineCitationCount: 1,
+      declaredCitationCount: 0, unknownDeclaredCount: 0, outOfRangeCount: 1,
+    }, "Ask citation validation failed");
+  });
 
   it.each(["respond", "clarify", "redirect"])(
     "rejects %s plans carrying prior source references",

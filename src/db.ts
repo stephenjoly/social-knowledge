@@ -196,6 +196,7 @@ export class JobStore {
   readonly database: Database.Database;
   constructor(filename: string) {
     this.database = new Database(filename);
+    this.database.pragma("busy_timeout = 5000");
     this.database.pragma("journal_mode = WAL");
     this.database.pragma("foreign_keys = ON");
     this.migrate();
@@ -223,7 +224,36 @@ export class JobStore {
       this.database.exec("ALTER TABLE reprocess_runs ADD COLUMN next_retry_at TEXT");
   }
   close() {
+    try {
+      // Another replica may still be serving requests. Don't wait for it
+      // during shutdown; SQLite can recover or checkpoint the WAL later.
+      this.database.pragma("busy_timeout = 0");
+      this.database.pragma("wal_checkpoint(TRUNCATE)");
+    } catch {
+      // A checkpoint is best effort; closing still releases this connection.
+    }
     this.database.close();
+  }
+
+  ping(): boolean {
+    try {
+      return this.database.prepare("SELECT 1").pluck().get() === 1;
+    } catch {
+      return false;
+    }
+  }
+
+  pruneExpiredAuth(nowIso = new Date().toISOString()) {
+    const cutoff24h = new Date(Date.parse(nowIso) - 86_400_000).toISOString();
+    return this.database.transaction(() => ({
+      sessions: this.database.prepare("DELETE FROM sessions WHERE expires_at<=?").run(nowIso).changes,
+      oauthCodes: this.database.prepare("DELETE FROM oauth_authorization_codes WHERE expires_at<=?").run(nowIso).changes,
+      oauthAccessTokens: this.database.prepare("DELETE FROM oauth_access_tokens WHERE expires_at<=?").run(nowIso).changes,
+      oauthRefreshTokens: this.database.prepare("DELETE FROM oauth_refresh_tokens WHERE expires_at<=?").run(nowIso).changes,
+      invitations: this.database.prepare(
+        "DELETE FROM invitations WHERE consumed_at IS NULL AND expires_at<=?",
+      ).run(cutoff24h).changes,
+    }))();
   }
   recoverInterruptedConversationAttempts() {
     return this.database
@@ -346,11 +376,36 @@ export class JobStore {
       this.addEvent(jobId, "processing", "Video saved");
     })();
   }
-  clearSavedVideo(ownerUserId: string, jobId: string, fileName: string | undefined) {
-    this.database.prepare(
+  clearSavedVideo(ownerUserId: string, jobId: string, fileName: string | undefined, failedBefore?: string) {
+    return this.database.prepare(
       `DELETE FROM saved_job_videos WHERE job_id=? AND (? IS NULL OR file_name=?)
-       AND EXISTS (SELECT 1 FROM jobs WHERE id=saved_job_videos.job_id AND owner_user_id=?)`,
-    ).run(jobId, fileName ?? null, fileName ?? null, ownerUserId);
+       AND EXISTS (SELECT 1 FROM jobs WHERE id=saved_job_videos.job_id AND owner_user_id=?
+         AND (? IS NULL OR (status='failed' AND updated_at<=?)))`,
+    ).run(jobId, fileName ?? null, fileName ?? null, ownerUserId, failedBefore ?? null, failedBefore ?? null).changes === 1;
+  }
+
+  /** Internal maintenance inventory. Subsequent reads and deletes are owner-scoped. */
+  listExpiredSavedJobVideos(cutoffIso: string) {
+    return this.database.prepare(
+      `SELECT j.id AS jobId, j.owner_user_id AS ownerUserId, v.file_name AS fileName
+       FROM saved_job_videos v JOIN jobs j ON j.id=v.job_id
+       WHERE j.status='failed' AND j.updated_at<=?`,
+    ).all(cutoffIso) as { jobId: string; ownerUserId: string; fileName: string }[];
+  }
+
+  pruneSavedJobVideo(
+    candidate: { jobId: string; ownerUserId: string; fileName: string },
+    cutoffIso: string,
+    videoPath: string,
+    remove: () => void,
+  ) {
+    // Serialize the short check-and-delete with HTTP retries and asset writers,
+    // including other processes. If unlink fails, retain the saved-video row.
+    this.database.transaction(() => {
+      if (this.assetPathReferenceCount(videoPath) !== 0) return;
+      if (this.clearSavedVideo(candidate.ownerUserId, candidate.jobId, candidate.fileName, cutoffIso))
+        remove();
+    }).immediate();
   }
   setJobArchived(ownerUserId: string, id: string, archived: boolean) {
     return this.database.transaction(() => {

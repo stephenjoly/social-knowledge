@@ -54,7 +54,7 @@ export class Translator {
           schema: outputSchema,
         },
       },
-    });
+    }, { timeout: 90_000, maxRetries: 1 });
     if (!response.output_text)
       throw new Error("Translation model returned no structured output");
     return resultSchema.parse(JSON.parse(response.output_text));

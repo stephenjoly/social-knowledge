@@ -34,4 +34,36 @@ describe("ntfy notifications", () => {
     expect(headers.Click).toBe(`${config.appUrl}/app?tab=activity&job=job-1`);
     expect(requestedInit?.body).toBe("instagram · Lisbon places secret");
   });
+
+  it("uses a 10-second abort signal and sends only generic platform warning details", async () => {
+    const config = {
+      ...testConfig("/tmp/social-knowledge-notifier"),
+      ntfyUrl: "https://notify.example",
+      ntfyTopic: "synthetic",
+    };
+    const signal = new AbortController().signal;
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(signal);
+    const fetcher = vi.fn(async () => new Response(null, { status: 200 }));
+    try {
+      const notifier = new Notifier(config, fetcher);
+      await notifier.send({ kind: "failed", platform: "facebook", jobId: "private-job", title: "Private title" });
+      await notifier.sendPlatformWarning("instagram");
+      expect(timeout.mock.calls).toEqual([[10_000], [10_000]]);
+      expect(fetcher).toHaveBeenNthCalledWith(1, expect.any(String), expect.objectContaining({ signal }));
+      expect(fetcher).toHaveBeenNthCalledWith(2, "https://notify.example/synthetic", {
+        method: "POST",
+        headers: {
+          Title: "Social Knowledge platform warning",
+          Tags: "warning",
+          Priority: "high",
+          Click: `${config.appUrl}/app?tab=activity`,
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+        body: "instagram · Repeated download failures — check saved cookies or yt-dlp",
+        signal,
+      });
+    } finally {
+      timeout.mockRestore();
+    }
+  });
 });
