@@ -167,6 +167,9 @@ export class MediaProcessor {
     const audioPath = topology.hasAudio
       ? path.join(download.workDir, "audio.mp3")
       : null;
+    const audioDuration = z.coerce.number().finite().positive().safeParse(
+      parsed.data.streams.find(stream => stream.codec_type === "audio")?.duration,
+    );
     const framesDir = path.join(download.workDir, "frames");
     await mkdir(framesDir, { recursive: true });
     if (audioPath)
@@ -353,6 +356,9 @@ export class MediaProcessor {
     return {
       ...download,
       audioPath,
+      ...(audioPath
+        ? { audioDurationSeconds: Math.min(audioDuration.data ?? containerDuration, containerDuration) }
+        : {}),
       framePaths,
       frames,
       sampling: {

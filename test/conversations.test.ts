@@ -583,6 +583,7 @@ describe("chat-first API", () => {
       analysis.provider,
       analysis.model,
       analysis.thinkingLevel,
+      "ask",
     ]);
     const saved = await app.inject({
       method: "PUT",
