@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { z } from "zod";
+import type { FastifyBaseLogger } from "fastify";
 import type { AppConfig } from "./config.js";
 import type { ConversationCompaction, JobStore } from "./db.js";
 import type { CaptureRecord } from "./types.js";
@@ -479,6 +480,7 @@ export class AskService {
     private readonly client: OpenAI,
     private readonly config: AppConfig,
     private readonly store: JobStore,
+    private readonly logger?: Pick<FastifyBaseLogger, "warn">,
   ) {}
 
   private async structured(
@@ -1080,20 +1082,34 @@ export class AskService {
         [...finalAnswer.matchAll(/\[(\d+)]/g)].map((match) => Number(match[1])),
       ),
     ];
-    if (numbers.some((number) => number < 1 || number > sources.length))
-      throw new Error("invalid_citation");
-    const cited = numbers.map((number) => sources[number - 1]!);
+    const cited = numbers.filter((number) => number >= 1 && number <= sources.length)
+      .map((number) => sources[number - 1]!);
+    const outOfRangeCount = numbers.length - cited.length;
     const availableIds = new Set(sources.map((source) => source.id));
     const citedIds = new Set(cited.map((source) => source.id));
     const declaredIds = new Set(parsed.citedCaptureIds);
-    if (
-      (archiveTurn ? parsed.sufficient === null : parsed.sufficient !== null) ||
-      parsed.citedCaptureIds.some((id) => !availableIds.has(id)) ||
-      citedIds.size !== declaredIds.size ||
-      [...citedIds].some((id) => !declaredIds.has(id)) ||
-      (parsed.sufficient && cited.length === 0)
-    )
+    const unknownDeclaredCount = parsed.citedCaptureIds.filter((id) => !availableIds.has(id)).length;
+    const reasons = [];
+    if (outOfRangeCount) reasons.push("out_of_range_marker");
+    if (archiveTurn ? parsed.sufficient === null : parsed.sufficient !== null)
+      reasons.push("sufficiency_null_mismatch");
+    if (unknownDeclaredCount) reasons.push("unknown_declared_id");
+    if (citedIds.size !== declaredIds.size || [...citedIds].some((id) => !declaredIds.has(id)))
+      reasons.push("inline_declared_mismatch");
+    if (parsed.sufficient && cited.length === 0) reasons.push("sufficient_without_citations");
+    if (reasons.length) {
+      this.logger?.warn({
+        reasons,
+        archiveTurn,
+        sufficient: parsed.sufficient,
+        sourceCount: sources.length,
+        inlineCitationCount: numbers.length,
+        declaredCitationCount: parsed.citedCaptureIds.length,
+        unknownDeclaredCount,
+        outOfRangeCount,
+      }, "Ask citation validation failed");
       throw new Error("invalid_citation");
+    }
     this.store.completeConversationAttempt(
       input.userId,
       input.conversationId,

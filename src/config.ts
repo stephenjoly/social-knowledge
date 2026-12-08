@@ -76,6 +76,7 @@ const schema = z.object({
   MAX_DURATION_SECONDS: z.coerce.number().int().positive().default(1800),
   MAX_DOWNLOAD_BYTES: z.coerce.number().int().positive().default(524_288_000),
   WORKER_POLL_MS: z.coerce.number().int().min(250).default(2000),
+  SAVED_VIDEO_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(14),
   MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
 });
 
@@ -156,6 +157,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     maxDurationSeconds: parsed.MAX_DURATION_SECONDS,
     maxDownloadBytes: parsed.MAX_DOWNLOAD_BYTES,
     workerPollMs: parsed.WORKER_POLL_MS,
+    savedVideoRetentionDays: parsed.SAVED_VIDEO_RETENTION_DAYS,
     maxAttempts: parsed.MAX_ATTEMPTS,
   };
 }

@@ -23,6 +23,10 @@ describe("Translator", () => {
     );
     expect(result.sourceLanguage).toBe("French");
     expect(result.translatedTranscript).toContain("Portuguese specialties");
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ model: expect.any(String) }),
+      { timeout: 90_000, maxRetries: 1 },
+    );
   });
 
   it("does not call OpenAI for an empty transcript", async () => {

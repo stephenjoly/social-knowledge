@@ -62,6 +62,19 @@ Apple Shortcut / browser / MCP client
 
 `src/index.ts` is the composition root. It loads validated configuration, creates storage, initializes services, starts Fastify, and controls worker shutdown. Runtime services receive dependencies through constructors or explicit parameters.
 
+The worker holds an OS-managed exclusive SQLite lock in a separate file on the
+shared data volume. A replacement waits without recovering or claiming work
+until the incumbent exits or finishes draining. `/health` probes the catalog
+connection, independently of worker ownership. Shutdown allows up to eight
+seconds for the worker and one more second for lingering HTTP streams before
+attempting a non-waiting WAL truncate checkpoint and closing SQLite.
+The lock holder clears orphan worker scratch after recovery and prunes expired
+auth records and unreferenced videos from old failed jobs on startup and every
+six hours. `SAVED_VIDEO_RETENTION_DAYS` defaults to 14; `0` disables video pruning.
+Standalone CLI reanalysis uses separate scratch space. AI client requests have
+one retry and a three-minute default per attempt; translation and synthesis use
+90- and 120-second budgets, respectively.
+
 After media preparation succeeds, the worker writes the source video to the media
 volume and commits an owner-scoped saved-video record for the job. Activity can
 serve that file through a private Range endpoint while analysis is pending or

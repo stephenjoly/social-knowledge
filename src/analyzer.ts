@@ -193,7 +193,7 @@ export class Analyzer {
           schema: outputJsonSchema,
         },
       },
-    });
+    }, { timeout: 120_000, maxRetries: 1 });
 
     if (!response.output_text) throw new Error("Analysis model returned no structured output");
     if (response.status === "incomplete") throw new Error("Analysis model returned incomplete output");
