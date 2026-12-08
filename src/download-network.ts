@@ -57,7 +57,6 @@ export class DownloadNetworkService {
   }
   async initialize() {
     if (!this.storage.read().enabled) return;
-    this.storage.recoverDownloads();
     this.lastReconnect = Date.now();
     try {
       await this.supervisor.activate(this.savedProfile());
@@ -66,6 +65,10 @@ export class DownloadNetworkService {
       this.connectionError = error instanceof Error && error.message === "vpn_credentials_unavailable"
         ? "vpn_credentials_unavailable" : "vpn_unavailable";
     }
+  }
+  /** Called by the worker only after it acquires the exclusive worker lock. */
+  recoverInterruptedDownloads() {
+    if (this.storage.read().enabled) this.storage.recoverDownloads();
   }
   async state() {
     const saved = this.storage.read();

@@ -31,9 +31,10 @@ structured outputs were not retained, so the exact mismatch is unproven; do not
 attribute it to grouped citations or relax validation. Bounded diagnostic replays
 had valid declared/inline source sets and no out-of-range markers.
 
-Impact: a user can need Retry even when retrieval found useful evidence. Desired
-end state: safe, count-only validation reason diagnostics identify the mismatch,
-then a reproduced format problem receives a narrowly validated correction.
+Impact: a user can need Retry even when retrieval found useful evidence. Safe,
+count-only validation diagnostics now record failed rule codes without recording
+private content. Keep this item open until production captures the exact
+mismatch and a reproduced format problem receives a narrowly validated correction.
 Removal test: deterministic regression for the captured reason, retained rejection
 of fabricated/foreign/out-of-range citations, and live multi-turn acceptance with
 the affected model. See the [natural conversation plan](exec-plans/completed/ask-natural-conversation.md).

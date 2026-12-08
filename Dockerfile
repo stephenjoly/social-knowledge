@@ -17,7 +17,7 @@ COPY docs/roadmap/2026-09-24 ./docs/roadmap/2026-09-24
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 FROM node:22-bookworm-slim AS runtime
-ARG YTDLP_VERSION=2026.08.19
+ARG YTDLP_VERSION=2026.12.6
 ENV NODE_ENV=production \
     HOME=/tmp
 RUN apt-get update \

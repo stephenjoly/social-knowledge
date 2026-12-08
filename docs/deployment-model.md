@@ -69,6 +69,14 @@ GitHub Pages continues to publish the separate project landing page under `site/
 7. Before merging, verify an online SQLite backup and retain the current production deployment as the rollback target. Merging the release PR authorizes Dokploy to build and deploy `main`.
 8. Verify the actual resulting `main` commit in production: health, browser login, capture submission, search/export, Agent API, OAuth, and MCP. CI or PR merge status alone is not deployment evidence.
 
+When first deploying the worker-lock release, or rolling back to a binary
+that predates the lock, stop the old worker before starting the replacement
+on the same data volume. Once both versions participate in locking, start-first
+handoff is supported. A healthy `/health` confirms SQLite is reachable, not
+that this replica owns the worker lock: verify capture progress after handoff.
+Set `SAVED_VIDEO_RETENTION_DAYS=0` to disable removal of old failed-job media;
+it does not disable expired authentication record cleanup.
+
 ## Why production does not move
 
 The production hostname, API keys, sessions, Apple Shortcut endpoint, Docker volume names, and stored archive remain unchanged. The initial cutover changes only the image source—from a locally built tag to a GHCR digest—while mounting the same existing volumes. SQLite migrations continue to execute in place at application startup.

@@ -10,17 +10,32 @@ import type { Analyzer } from "./analyzer.js";
 import type { FrameGalleryStore } from "./frame-gallery-store.js";
 import { resolveSavedVideo, videoMimeType, type MediaArchive } from "./archive.js";
 import type { VaultWriter } from "./vault-writer.js";
-import { mkdir, rm, stat } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { EventHub } from "./events.js";
 import type { Notifier } from "./notifier.js";
-import { normalizeFailure } from "./failures.js";
+import { normalizeFailure, safeErrorMeta, type FailureCode } from "./failures.js";
 import type { Translator } from "./translator.js";
 import type { LibraryPublisher } from "./library-publisher.js";
 import type { AiProviderService } from "./ai-providers.js";
 import { safeVideoProgressMessage } from "./activity.js";
 import type { DownloadResult, JobStatus } from "./types.js";
 import { DownloadNetworkPaused, type DownloadNetworkService } from "./download-network.js";
+import { WorkerLock } from "./worker-lock.js";
+import { normalizeSocialUrl } from "./url.js";
+import type { SocialPlatform } from "./platform-connections.js";
+
+const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function platformForUrl(url: string): SocialPlatform | undefined {
+  try {
+    return normalizeSocialUrl(url).platform;
+  } catch {
+    return undefined;
+  }
+}
 
 interface WorkerServices {
   store: JobStore;
@@ -41,39 +56,164 @@ interface WorkerServices {
 
 export class JobWorker {
   private timer: NodeJS.Timeout | null = null;
-  private running = false;
+  private active: Promise<void> | undefined;
   private preferReprocess = true;
   private stopping = false;
+  private waiting: "busy" | "blocked" | undefined;
+  private nextHousekeeping = 0;
+  private readonly failureStreak = new Map<SocialPlatform, number>();
+  private readonly lastWarning = new Map<SocialPlatform, number>();
 
   constructor(
     private readonly config: AppConfig,
     private readonly services: WorkerServices,
     private readonly logger: FastifyBaseLogger,
+    private readonly lock = new WorkerLock(path.join(config.dataDir, "worker.lock.sqlite")),
   ) {}
 
   start() {
-    this.services.store.recoverInterruptedJobs();
-    new ReprocessStore(this.services.store).recover();
-    this.schedule(0);
+    if (!this.timer && !this.active) this.schedule(0);
   }
 
-  async stop() {
+  /** False means the caller must exit or wait; the active tick still owns the lock. */
+  async stop(timeoutMs?: number): Promise<boolean> {
     this.stopping = true;
     if (this.timer) clearTimeout(this.timer);
-    while (this.running)
-      await new Promise((resolve) => setTimeout(resolve, 50));
+    this.timer = null;
+    if (!this.active) {
+      this.lock.release();
+      return true;
+    }
+    if (timeoutMs === undefined) {
+      await this.active;
+      return true;
+    }
+    let timeout: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        this.active.then(() => true),
+        new Promise<false>((resolve) => { timeout = setTimeout(() => resolve(false), timeoutMs); }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   private schedule(delay: number) {
     if (this.stopping) return;
-    this.timer = setTimeout(() => void this.tick(), delay);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.active = this.tick().finally(() => {
+        this.active = undefined;
+        if (this.stopping) this.lock.release();
+        else this.schedule(this.config.workerPollMs);
+      });
+    }, delay);
     this.timer.unref();
   }
 
-  private async tick() {
-    if (this.running || this.stopping) return;
-    this.running = true;
+  private async ready() {
+    if (this.lock.isHeld()) return true;
+    const result = this.lock.tryAcquire();
+    if (result !== "acquired") {
+      if (result !== this.waiting) {
+        if (result === "busy") this.logger.info("Worker waiting for previous worker to release its lock");
+        else this.logger.warn("Worker lock unavailable; check storage and lock permissions");
+      }
+      this.waiting = result;
+      return false;
+    }
+    this.waiting = undefined;
     try {
+      this.services.downloadNetwork?.recoverInterruptedDownloads();
+      this.services.store.recoverInterruptedJobs();
+      new ReprocessStore(this.services.store).recover();
+    } catch (error) {
+      this.lock.release();
+      throw error;
+    }
+    this.nextHousekeeping = 0;
+    await this.cleanScratch().catch(() => this.logger.warn("Could not clean worker scratch directories"));
+    return true;
+  }
+
+  private async cleanScratch() {
+    const parent = await realpath(path.dirname(this.config.workDir)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (parent === null) return;
+    const root = path.join(parent, path.basename(this.config.workDir));
+    const entries = await readdir(root, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    if (!entries.length) return;
+    if (await realpath(root) !== root) throw new Error("unsafe_worker_scratch");
+    const protectedRoots = await Promise.all([this.config.mediaDir, this.config.vaultDir].map(
+      async dir => realpath(dir).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return path.resolve(dir);
+        throw error;
+      }),
+    ));
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const directory = path.join(root, entry.name);
+      if (protectedRoots.some(dir =>
+        dir === directory || dir.startsWith(directory + path.sep) || directory.startsWith(dir + path.sep)))
+        continue;
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  private async housekeeping(now: number) {
+    this.nextHousekeeping = now + SIX_HOURS_MS;
+    const { store } = this.services;
+    try {
+      store.pruneExpiredAuth(new Date(now).toISOString());
+    } catch {
+      this.logger.warn("Could not prune expired authentication records");
+    }
+    if (this.config.savedVideoRetentionDays <= 0) return;
+    const cutoff = new Date(now - this.config.savedVideoRetentionDays * DAY_MS).toISOString();
+    for (const candidate of store.listExpiredSavedJobVideos(cutoff)) {
+      if (this.stopping) break;
+      try {
+        const job = store.getOwned(candidate.ownerUserId, candidate.jobId);
+        const saved = store.savedVideo(candidate.ownerUserId, candidate.jobId);
+        if (!job || saved?.fileName !== candidate.fileName) continue;
+        const file = await resolveSavedVideo(this.config.mediaDir, job, saved);
+        if (file && !this.stopping)
+          store.pruneSavedJobVideo(candidate, cutoff, file, () => rmSync(file, { force: true }));
+      } catch {
+        this.logger.warn("Could not prune an expired saved video");
+      }
+    }
+  }
+
+  private async downloadFailed(platform: SocialPlatform, code: FailureCode) {
+    if (code !== "platform_temporary" && code !== "authentication_required") {
+      this.failureStreak.delete(platform);
+      return;
+    }
+    const streak = (this.failureStreak.get(platform) ?? 0) + 1;
+    this.failureStreak.set(platform, streak);
+    const now = Date.now();
+    if (streak < 3 || now - (this.lastWarning.get(platform) ?? -Infinity) < SIX_HOURS_MS) return;
+    this.lastWarning.set(platform, now);
+    try {
+      await this.services.notifier.sendPlatformWarning(platform);
+    } catch {
+      this.logger.warn({ platform }, "Platform warning notification failed");
+    }
+  }
+
+  private async tick() {
+    try {
+      if (this.stopping || !(await this.ready()) || this.stopping) return;
+      if (Date.now() >= this.nextHousekeeping)
+        await this.housekeeping(Date.now()).catch(() => this.logger.warn("Saved video housekeeping failed"));
+      if (this.stopping) return;
       const reprocess = () =>
         executeReprocess(
           this.services.store,
@@ -89,7 +229,9 @@ export class JobWorker {
         this.preferReprocess = false;
         return;
       }
+      if (this.stopping) return;
       const downloadsAllowed = !this.services.downloadNetwork || await this.services.downloadNetwork.canDownload();
+      if (this.stopping) return;
       const job = this.services.store.claimNext(downloadsAllowed);
       if (!job) {
         await reprocess();
@@ -108,8 +250,9 @@ export class JobWorker {
 
       const log = this.logger.child({
         jobId: job.id,
-        sourceUrl: job.normalizedUrl,
       });
+      const platform = platformForUrl(job.normalizedUrl);
+      let downloading = false;
       let savedVideoPath: string | null = null;
       let savingVideo = false;
       try {
@@ -135,11 +278,14 @@ export class JobWorker {
             this.services.store.setStatus(job.id, "downloading");
             this.services.events.publish("job", { id: job.id, status: "downloading" });
           }
+          downloading = true;
           download = await this.services.downloader.download(
             job.id,
             job.normalizedUrl,
             job.ownerUserId,
           );
+          downloading = false;
+          if (platform) this.failureStreak.delete(platform);
         }
         this.services.store.setDisplayTitle(job.id, download.metadata.title);
         const existingCapture = this.services.store.getCaptureBySource(
@@ -209,6 +355,7 @@ export class JobWorker {
             media.audioPath,
             job.ownerUserId,
             job.transcriptionModel ?? this.config.transcriptionModel,
+            media.audioDurationSeconds,
           );
 
           this.services.store.setStatus(job.id, "translating");
@@ -357,8 +504,8 @@ export class JobWorker {
             platform: media.metadata.platform,
             jobId: job.id,
           })
-          .catch((error) => log.warn({ err: error }, "notification failed"));
-        log.info({ resultNotePath }, "job complete");
+          .catch(() => log.warn("notification failed"));
+        log.info("job complete");
       } catch (error) {
         if (error instanceof DownloadNetworkPaused && this.services.downloadNetwork) {
           await this.services.downloadNetwork.deferDownload(job.id);
@@ -374,43 +521,42 @@ export class JobWorker {
           id: job.id,
           status: failed ? "failed" : "queued",
         });
-        if (failed)
-          await this.services.notifier
+        const warning = downloading && platform
+          ? this.downloadFailed(platform, failure.code)
+          : undefined;
+        const notification = failed && platform
+          ? this.services.notifier
             .send({
               kind: "failed",
               title: failure.title,
-              platform: new URL(job.normalizedUrl).hostname.includes(
-                "instagram",
-              )
-                ? "instagram"
-                : "facebook",
+              platform,
               jobId: job.id,
             })
-            .catch((notificationError) =>
-              log.warn({ err: notificationError }, "notification failed"),
-            );
+            .catch(() => log.warn("notification failed"))
+          : undefined;
+        await Promise.all([warning, notification]);
         if (savedVideoPath)
           await rm(path.join(this.config.workDir, job.id), { recursive: true, force: true })
             .catch(() => log.warn("Could not clean saved video work files"));
-        // The logger expands Error.cause; filesystem and SQLite details stay internal.
         if (savingVideo) {
+          // Only the controlled wrapper and tightly bounded cause metadata.
           const cause = error instanceof Error ? error.cause : undefined;
           const code = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
           const name = cause instanceof Error ? cause.name : undefined;
           const causeCode = typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code) ? code : undefined;
           const causeName = typeof name === "string" && /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(name) ? name : undefined;
           log.error({
-            diagnostic: failure.diagnostic,
+            diagnostic: error instanceof Error && error.message === "Could not record saved video"
+              ? "Could not record saved video" : "Could not save validated video",
             ...(causeCode ? { causeCode } : {}),
             ...(causeName ? { causeName } : {}),
           }, "job failed");
         } else {
-          log.error({ err: error }, "job failed");
+          log.error({ code: failure.code, stage, ...safeErrorMeta(error) }, "job failed");
         }
       }
-    } finally {
-      this.running = false;
-      this.schedule(this.config.workerPollMs);
+    } catch {
+      this.logger.warn("Worker tick failed");
     }
   }
 }

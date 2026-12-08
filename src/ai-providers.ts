@@ -9,6 +9,8 @@ import OpenAI from "openai";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AppConfig } from "./config.js";
 import type { JobStore } from "./db.js";
+import { meterGenerationClient, transcriptionMeasurement } from "./ai-usage.js";
+import type { UsageTask } from "./types.js";
 
 const retiredOpenAiModel = (model: string) => /^gpt-5(?:$|[.-])/.test(model);
 const replacementModel = "gpt-6-luna";
@@ -104,6 +106,8 @@ export class AiProviderService {
     model?: string;
     thinkingLevel?: ThinkingLevel;
     diagnostic?: boolean;
+    usageTask?: "analysis" | "ask";
+    analysisCounted?: boolean;
   }>();
   private readonly diagnosticRuns = new Map<
     string,
@@ -349,6 +353,7 @@ export class AiProviderService {
     provider?: AiProviderId | null,
     model?: string | null,
     thinkingLevel?: ThinkingLevel | null,
+    usageTask: "analysis" | "ask" = "analysis",
   ): T {
     const analysis = this.settings(userId).selections.analysis;
     const selectedProvider = provider ?? analysis?.provider;
@@ -358,6 +363,7 @@ export class AiProviderService {
     return this.users.run(
       {
         userId,
+        usageTask,
         ...(selectedProvider ? { provider: selectedProvider } : {}),
         ...(selectedModel ? { model: selectedModel } : {}),
         ...(selectedThinkingLevel
@@ -366,6 +372,28 @@ export class AiProviderService {
       },
       action,
     );
+  }
+
+  private recordUsage(
+    ownerUserId: string, task: UsageTask, quantity: number | null, costNanoUsd: number | null,
+  ) {
+    try {
+      this.store.recordAiUsage({ ownerUserId, task, quantity, costNanoUsd });
+      return true;
+    } catch {
+      // A telemetry failure must not repeat a billable call or hide its result.
+      console.warn("AI usage could not be recorded");
+      return false;
+    }
+  }
+
+  recordAskReply(userId: string) {
+    this.recordUsage(userId, "ask", 1, 0);
+  }
+
+  recordTranscription(userId: string, model: string, usage: unknown, audioSeconds?: number) {
+    const { quantity, costNanoUsd } = transcriptionMeasurement(model, usage, audioSeconds);
+    this.recordUsage(userId, "transcription", quantity, costNanoUsd);
   }
 
   enterUser(
@@ -765,6 +793,8 @@ export class AiProviderService {
             },
             { signal, maxRetries: 0 },
           );
+          const { costNanoUsd } = transcriptionMeasurement(selection.model, response.usage);
+          this.recordUsage(userId, "transcription", 0, costNanoUsd);
           if (!response.text.trim())
             throw new DiagnosticFailure("invalid_response");
           return;
@@ -890,6 +920,7 @@ export class AiProviderService {
           ? { thinkingLevel: selection.thinkingLevel }
           : {}),
         diagnostic: true,
+        usageTask: "ask",
       },
       () =>
         this.routedClient().responses.create(
@@ -956,16 +987,22 @@ export class AiProviderService {
       !this.isTranscriptionModel(provider, model)
     )
       throw new Error("model_unavailable");
-    return {
-      provider: connection.provider as AiProviderId,
-      model,
-      client: new OpenAI({
-        apiKey,
-        ...(connection.provider === "cerebras"
-          ? { baseURL: definitions.cerebras.baseURL }
-          : {}),
-      }),
-    };
+    const client = new OpenAI({
+      apiKey,
+      timeout: 180_000,
+      maxRetries: 1,
+      ...(provider === "cerebras" ? { baseURL: definitions.cerebras.baseURL } : {}),
+    });
+    const context = this.users.getStore();
+    if (context?.userId === userId) {
+      const task = context.usageTask ?? "analysis";
+      meterGenerationClient(client, provider, cost => {
+        const firstAnalysisCall = task === "analysis" && !context.diagnostic && !context.analysisCounted;
+        if (this.recordUsage(userId, task, firstAnalysisCall ? 1 : 0, cost) && firstAnalysisCall)
+          context.analysisCounted = true;
+      });
+    }
+    return { provider, model, client };
   }
 
   private transcriptionModels(provider: AiProviderId) {

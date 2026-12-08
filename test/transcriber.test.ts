@@ -44,6 +44,7 @@ describe("Transcriber", () => {
         model: "whisper-test",
         response_format: "json",
       }),
+      { timeout: 180_000, maxRetries: 1 },
     );
   });
 });

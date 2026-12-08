@@ -275,7 +275,21 @@ export type AiTestState = {
   status: "idle" | "pending" | "stale" | "complete";
 };
 export type SettingsTopic =
-  "overview" | "ai" | "connections" | "api" | "data" | "account" | "people" | "network" | "all";
+  "overview" | "ai" | "connections" | "api" | "data" | "usage" | "account" | "people" | "network" | "all";
+
+export type AccountUsage = {
+  period: { start: string; asOf: string; timeZone: string };
+  ai: {
+    hasActivity: boolean;
+    estimatedUsd: number | null;
+    tasks: Array<{
+      task: "transcription" | "analysis" | "ask";
+      quantity: number | null;
+      estimatedUsd: number | null;
+    }>;
+  };
+  videoStorage: { videoCount: number; sizeBytes: number };
+};
 
 export type AppTab = "inbox" | "library" | "ask" | "activity" | "capture" | "settings";
 export type InvitationDetails = {

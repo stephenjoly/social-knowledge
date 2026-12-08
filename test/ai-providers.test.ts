@@ -549,7 +549,7 @@ describe("AI provider settings", () => {
       preview.saveSelections(other.id, { analysis: { provider: "openai", model: "gpt-6-luna", thinkingLevel: null } });
       const metadataBefore = store.aiProviderConnection(user.id, "openai");
       const selectionsBefore = store.aiTaskSelections(user.id);
-      const changesBefore = store.database.prepare("SELECT total_changes() AS count").get();
+      const changesBefore = store.database.prepare("SELECT total_changes() AS count").get() as { count: number };
       expect(preview.settings(user.id).providers.find((provider) => provider.id === "openai")).toMatchObject({ connected: false, status: "needs_attention" });
       expect(preview.settings(user.id).readiness).toEqual({ capture: false, ask: false });
       expect(preview.settings(user.id).selections.analysis).toEqual({ provider: "openai", model: "gpt-6-luna", thinkingLevel: null });
@@ -574,7 +574,10 @@ describe("AI provider settings", () => {
       expect(generationRequests).toBe(1);
       expect(store.aiProviderConnection(user.id, "openai")).toEqual(metadataBefore);
       expect(store.aiTaskSelections(user.id)).toEqual(selectionsBefore);
-      expect(store.database.prepare("SELECT total_changes() AS count").get()).toEqual(changesBefore);
+      expect(store.database.prepare("SELECT total_changes() AS count").get()).toEqual({ count: changesBefore.count + 1 });
+      expect(store.aiUsage(user.id, "2000-01-01", "2999-01-01")).toMatchObject({
+        hasActivity: true, estimatedUsd: null,
+      });
     } finally { store.close(); }
   });
 
@@ -609,6 +612,10 @@ describe("AI provider settings", () => {
             ? config.analysisModel
             : config.cerebrasAnalysisModel;
         expect(service.client(user.id, provider).model).toBe(expected);
+        expect(service.client(user.id, provider).client).toMatchObject({
+          timeout: 180_000,
+          maxRetries: 1,
+        });
         expect(service.settings(user.id).selections.analysis).toEqual({
           provider,
           model: expected,

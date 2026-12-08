@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import { createVideoAnalyzer } from "./video-analyzer-factory.js";
 import { buildApp } from "./app.js";
 import { FrameGalleryStore } from "./frame-gallery-store.js";
@@ -11,6 +12,7 @@ import { MediaProcessor } from "./media-processor.js";
 import { Transcriber } from "./transcriber.js";
 import { VaultWriter } from "./vault-writer.js";
 import { JobWorker } from "./worker.js";
+import { WorkerLock } from "./worker-lock.js";
 import { EventHub } from "./events.js";
 import { Notifier } from "./notifier.js";
 import { migrateLegacyCaptures } from "./legacy.js";
@@ -58,6 +60,7 @@ const worker = new JobWorker(
     processor: new MediaProcessor(undefined, { maxDurationSeconds: config.maxDurationSeconds }),
     transcriber: new Transcriber(
       (userId) => aiProviders.client(userId, "openai").client,
+      (userId, model, usage, audioSeconds) => aiProviders.recordTranscription(userId, model, usage, audioSeconds),
     ),
     translator: new Translator(generationClient, config),
     analyzer: createVideoAnalyzer(aiProviders, config),
@@ -71,18 +74,42 @@ const worker = new JobWorker(
     downloadNetwork,
   },
   app.log,
+  new WorkerLock(path.join(config.dataDir, "worker.lock.sqlite")),
 );
 
+let shuttingDown = false;
 const shutdown = async (signal: string) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
   app.log.info({ signal }, "shutting down");
-  await worker.stop();
-  await app.close();
-  store.close();
+  // Stop accepting HTTP work while the active worker tick drains.
+  const httpClosed = app.close().catch(() => {
+    app.log.warn("HTTP shutdown failed");
+    process.exitCode = 1;
+  });
+  const deadline = setTimeout(() => app.server.closeAllConnections(), 8_000);
+  deadline.unref();
+  let httpTimeout: NodeJS.Timeout | undefined;
+  let drained: boolean;
+  let closed: boolean;
+  try {
+    drained = await worker.stop(8_000);
+    if (!drained) app.log.warn("Worker drain timed out; interrupted work will recover on restart");
+    closed = await Promise.race([
+      httpClosed.then(() => true),
+      new Promise<false>(resolve => { httpTimeout = setTimeout(() => resolve(false), 1_000); }),
+    ]);
+    if (!closed) app.log.warn("HTTP shutdown timed out");
+    store.close();
+  } finally {
+    clearTimeout(deadline);
+    clearTimeout(httpTimeout);
+  }
+  if (!drained || !closed) process.exit(process.exitCode ?? 0);
 };
-
-process.once("SIGINT", () => void shutdown("SIGINT"));
-process.once("SIGTERM", () => void shutdown("SIGTERM"));
 
 await app.ready();
 await app.listen({ host: config.host, port: config.port });
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
 worker.start();

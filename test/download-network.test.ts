@@ -9,6 +9,7 @@ import { buildApp } from "../src/app.js";
 import { AuthService, SESSION_COOKIE } from "../src/auth.js";
 import { EventHub } from "../src/events.js";
 import { JobWorker } from "../src/worker.js";
+import { WorkerLock } from "../src/worker-lock.js";
 import { testConfig } from "./helpers.js";
 import { SyntheticVpnSupervisor, syntheticVpnFile, syntheticVpnProfile } from "./vpn-fixtures.js";
 
@@ -87,9 +88,61 @@ describe("instance download networking", () => {
     await service.deferDownload(job.id);
     expect(store.get(job.id)).toMatchObject({ status: "queued", attempts: 0, errorCode: null });
     store.claimNext();
-    await new DownloadNetworkService(config, store, supervisor).initialize();
+    const restarted = new DownloadNetworkService(config, store, supervisor);
+    await restarted.initialize();
+    expect(store.get(job.id)).toMatchObject({ status: "downloading", attempts: 1 });
+    restarted.recoverInterruptedDownloads();
     expect(store.get(job.id)).toMatchObject({ status: "queued", attempts: 0 });
     expect(store.events(job.id).some(event => event.status === "failed")).toBe(false);
+  });
+  it("does not recover another live worker's download while waiting for the lock", async () => {
+    const { service, admin, store, config, supervisor } = await fixture();
+    await service.enable(admin.id, { profile: syntheticVpnProfile });
+    const previousWorker = new WorkerLock(path.join(config.dataDir, "worker.lock.sqlite"));
+    expect(previousWorker.tryAcquire()).toBe("acquired");
+    cleanups.push(async () => { previousWorker.release(); });
+    const { job } = store.createOrGet({ ownerUserId: admin.id,
+      sourceUrl: "https://www.facebook.com/reel/lock-vpn", normalizedUrl: "https://www.facebook.com/reel/lock-vpn", sourceHash: "lock-vpn" });
+    store.claimNext();
+    const restarted = new DownloadNetworkService(config, store, supervisor);
+    await restarted.initialize();
+    supervisor.runtime.ready = false;
+    const download = vi.fn();
+    const log = { child: () => log, info: vi.fn(), error: vi.fn(), warn: vi.fn() };
+    const worker = new JobWorker(config, {
+      store, downloadNetwork: restarted, downloader: { download }, aiProviders: { enterUser: vi.fn() }, events: new EventHub(),
+    } as unknown as ConstructorParameters<typeof JobWorker>[1], log as unknown as ConstructorParameters<typeof JobWorker>[2]);
+    cleanups.push(async () => { await worker.stop(); });
+    const tick = () => (worker as unknown as { tick(): Promise<void> }).tick();
+    await tick();
+    expect(store.get(job.id)).toMatchObject({ status: "downloading", attempts: 1 });
+    previousWorker.release();
+    await tick();
+    expect(store.get(job.id)).toMatchObject({ status: "queued", attempts: 0 });
+    expect(download).not.toHaveBeenCalled();
+  });
+  it("does not claim a job if shutdown begins while VPN readiness is pending", async () => {
+    const { service, admin, store, config } = await fixture();
+    const { job } = store.createOrGet({ ownerUserId: admin.id,
+      sourceUrl: "https://www.facebook.com/reel/stop-vpn", normalizedUrl: "https://www.facebook.com/reel/stop-vpn", sourceHash: "stop-vpn" });
+    let entered!: () => void;
+    const checking = new Promise<void>(resolve => { entered = resolve; });
+    let release!: (ready: boolean) => void;
+    const readiness = new Promise<boolean>(resolve => { release = resolve; });
+    vi.spyOn(service, "canDownload").mockImplementation(() => { entered(); return readiness; });
+    const claim = vi.spyOn(store, "claimNext");
+    const log = { child: () => log, info: vi.fn(), error: vi.fn(), warn: vi.fn() };
+    const worker = new JobWorker(config, {
+      store, downloadNetwork: service, downloader: { download: vi.fn() }, events: new EventHub(),
+    } as unknown as ConstructorParameters<typeof JobWorker>[1], log as unknown as ConstructorParameters<typeof JobWorker>[2]);
+    cleanups.push(async () => { release(false); await worker.stop(); });
+    worker.start();
+    await checking;
+    expect(await worker.stop(1)).toBe(false);
+    release(true);
+    await worker.stop();
+    expect(claim).not.toHaveBeenCalled();
+    expect(store.get(job.id)).toMatchObject({ status: "queued", attempts: 0 });
   });
   it("requires disabling before removal and retains no direct fallback after helper loss", async () => {
     const { service, admin, supervisor } = await fixture();
