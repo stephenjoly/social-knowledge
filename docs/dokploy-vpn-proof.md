@@ -12,6 +12,11 @@ disable automatic deployments, enable isolated deployment and set a dedicated
 domain on service `social-knowledge`, internal port `8787`. Do not publish host
 ports, set a fixed container name, or reuse another resource's storage.
 
+Use the actual `appName` returned by Dokploy after creation: Dokploy appends a
+generated suffix to the requested name. The custom command's `-p` must match
+that returned name exactly. A mismatch makes Stop/Start operate on a different
+Compose project and can create duplicate HTTP backends with separate storage.
+
 Set these values in Dokploy's environment editor; never commit an environment
 file:
 
@@ -78,6 +83,14 @@ mutation. Read-only inspection may verify the resulting runtime. Stop the new
 resource through Dokploy if validation fails; keep other resources untouched.
 
 ## Production decision
+
+The isolated acceptance passed on Dokploy v0.30.8: a protected Facebook download,
+forced recreation, native Stop/Start, unavailable-profile blocking across both
+lifecycle operations and protected recovery. The runtime checks confirmed one
+container, separate named storage, the declared privileges and an unprivileged
+application process. The final test credentials/profile were cleared. Detailed
+evidence and scoped setup corrections are recorded in the
+[completed execution plan](exec-plans/completed/dokploy-vpn-proof.md).
 
 Passing this proof establishes persistence on this host/version, not a release
 authorization. A later migration must preserve production's external volumes,
