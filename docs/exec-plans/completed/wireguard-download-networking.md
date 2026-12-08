@@ -58,8 +58,8 @@ workspace contains unrelated capture-video work and an active reviewer.
 - [x] Complete human review and staged promotion; explicitly authorized production release #115 deployed on 2026-12-08.
 
 Production's optional protection remains disabled with no saved profile. The
-separate [production rollout record](../active/wireguard-production-rollout.md)
-tracks the handoff evidence and private-content smoke permission limit.
+separate [production rollout record](wireguard-production-rollout.md)
+records the handoff evidence and successful, explicitly approved content checks.
 
 ## Decisions
 

@@ -1,6 +1,6 @@
 # Submit WireGuard through staging for production
 
-Status: deployed; private archive/media acceptance pending scoped permission
+Status: complete; deployed with protection disabled and approved acceptance passed
 Owner: Codex / Stephen
 Started: 2026-12-08
 
@@ -49,7 +49,7 @@ native staging Application continues to build staging and own PR previews.
 - [x] Validate combined staging and open production release PR #115.
 - [x] Obtain production approval, verify the online backup and perform the Dokploy handoff.
 - [x] Verify pinned image, original storage/environment, credential/session preservation, worker lock, public health and existing browser authentication.
-- [ ] Obtain scoped permission for the private archive/media content smoke test blocked by automatic approval review.
+- [x] Obtain scoped permission and pass the read-only production archive/media smoke test.
 
 ## Production evidence
 
@@ -63,11 +63,13 @@ preserved. No saved WireGuard profile exists and protection remains disabled.
 
 The online SQLite backup passed checksum, integrity and foreign-key checks.
 Record counts and credential/session fingerprints matched. Public routes and
-authentication gates passed; the existing production browser session and admin
-VPN endpoint returned HTTP 200 to header-only checks. Automatic approval review
-rejected the separate script that would read a private capture/detail/media range;
-it was not executed or retried through another route. No production capture,
-paid AI call or private-media acceptance claim is made.
+authentication gates passed. Automatic approval review initially blocked the
+private-content test; the owner then explicitly authorized the scoped read-only
+check. All seven checks passed in the existing browser session: authentication,
+export list, archive search/catalog, capture detail and disabled VPN returned
+HTTP 200; a media range of at most 1 KiB returned HTTP 206. Only status codes and
+pass/fail left the browser. No record was modified, production capture submitted,
+full media file downloaded or paid AI call invoked.
 
 ## Risks and recovery
 

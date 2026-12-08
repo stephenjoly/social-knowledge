@@ -19,10 +19,11 @@ Both production resources have automatic deployment disabled. The old native
 Application and its route are retained stopped/disabled for rollback. Existing
 storage, environment and session/credential fingerprints matched after cutover;
 the online SQLite backup passed integrity and foreign-key checks. Protection is
-disabled and no WireGuard profile is saved. Existing browser authentication and
-the administrator VPN endpoint passed HTTP-header checks. Automatic approval
-review blocked private archive/media content acceptance; that specific check
-remains unperformed pending scoped permission. No such content was exported.
+disabled and no WireGuard profile is saved. After explicit owner permission,
+the existing browser session passed archive, search, export-list, capture-detail
+and administrator VPN checks (HTTP 200), plus a media range of at most 1 KiB
+(HTTP 206). Only status codes and pass/fail were reported; private content stayed
+inside the browser. No production capture or paid AI call was invoked.
 
 ## Release inputs
 
