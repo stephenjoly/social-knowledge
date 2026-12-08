@@ -1,4 +1,6 @@
 import { ReprocessStore } from "./reprocess-store.js";
+import { DownloadNetworkService } from "./download-network.js";
+import { registerDownloadNetworkRoutes } from "./download-network-routes.js";
 import { checkSavedVideo, savedNoteDigest } from "./reprocess-runner.js";
 import type { AskSelection } from "./db.js";
 import { createReadStream } from "node:fs";
@@ -271,6 +273,7 @@ export function buildApp(
   aiProviderService = new AiProviderService(store, config),
   askService?: Pick<AskService, "answer">,
   afterConversationRecovery?: () => void,
+  downloadNetworkService = new DownloadNetworkService(config, store),
 ) {
   const projectActivity = (job: JobRecord, now = Date.now(), history = store.events(job.id)) =>
     activityJob(
@@ -1264,6 +1267,7 @@ export function buildApp(
       protectedApi, store, new FrameGalleryStore(config.mediaDir),
       request => auth.user(request)!.id,
     );
+    registerDownloadNetworkRoutes(protectedApi, downloadNetworkService, request => auth.user(request)!);
     const requireAdmin = (request: any, reply: any) => {
       const user = auth.user(request)!;
       if (user.role !== "admin") {

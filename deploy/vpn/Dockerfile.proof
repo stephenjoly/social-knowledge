@@ -1,0 +1,7 @@
+FROM python:3.12-alpine
+RUN apk add --no-cache iproute2 wireguard-tools util-linux
+COPY deploy/vpn/supervisor.py /opt/vpn/supervisor.py
+COPY scripts/test-vpn-linux.py /opt/vpn/test-vpn-linux.py
+COPY test/fixtures/vpn/fake-yt-dlp.py /usr/local/bin/yt-dlp
+RUN chmod 755 /usr/local/bin/yt-dlp
+CMD ["python3", "/opt/vpn/test-vpn-linux.py"]

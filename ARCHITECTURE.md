@@ -84,6 +84,28 @@ search records, and remaining assets through the normal archive flow.
 
 ## Major boundaries
 
+Optional single-container WireGuard startup adds a Python network supervisor and
+anonymous Linux download namespaces. The ordinary Node application keeps direct
+network access and its existing unprivileged startup. VPN mode launches that same
+application as the ordinary user beneath the supervisor. Only the supervisor has
+network/namespace, identity-switching, DNS binding and cancellation capabilities.
+
+DownloadNetworkService owns the shared protection requirement, encrypted singleton
+configuration, transition serialization, worker readiness gate and execution
+adapter. Its administrator-only HTTP routes share the existing browser session
+and origin checks. The browser and member-facing waiting projection never receive
+secrets. Upload and pasted configuration share one strict single-peer validation
+model; the privileged supervisor independently validates its input.
+
+The supervisor retains WireGuard's encrypted transport socket in the ordinary
+namespace while moving its sole tunnel interface to the download namespace.
+Namespace-local DNS binds Docker's loopback resolver address and forwards only to
+the configured VPN DNS. No physical interface or direct fallback route enters the
+download namespace. Generation tokens refuse downloads crossing cancellation or
+configuration changes. A missing tunnel/helper blocks capture claims; interrupted
+downloads return to queued without consuming an attempt. Existing reanalysis can
+continue. Runtime health is independent of VPN readiness.
+
 | Area | Primary files | Responsibility |
 |---|---|---|
 | HTTP and sessions | `src/app.ts`, `src/auth.ts`, `src/browser-routes.ts` | Input validation, authentication, ownership, response shaping and allowlisted browser return paths; `/`, `/docs/`, `/login` and `/roadmap` serve public pages |

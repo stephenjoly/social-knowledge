@@ -3,6 +3,7 @@
 ## Supported toolchain
 
 - Node.js 22+
+- Python 3.11+ for the VPN supervisor and its deterministic control-plane tests
 - npm using the committed lockfile
 - TypeScript with strict checking
 - Vitest for unit and integration tests
@@ -21,6 +22,10 @@ npm run check
 Changes to browser journeys should also be exercised against a disposable running instance with `npm run test:e2e`. Deployment-sensitive changes require the smoke and acceptance process documented in the README and `docs/deployment-model.md`.
 
 ## Testing expectations
+
+The VPN control-plane tests also run in the normal check command without root
+or network access. The real kernel WireGuard harness and administrator browser
+review are described in [Download networking review](guide/vpn-review.md).
 
 - Put behavioral tests in `test/` near the relevant boundary.
 - Test success, authorization/ownership failure, invalid external input, and recoverable failure where applicable.

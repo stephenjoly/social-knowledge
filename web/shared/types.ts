@@ -275,7 +275,7 @@ export type AiTestState = {
   status: "idle" | "pending" | "stale" | "complete";
 };
 export type SettingsTopic =
-  "overview" | "ai" | "connections" | "api" | "data" | "usage" | "account" | "people" | "all";
+  "overview" | "ai" | "connections" | "api" | "data" | "usage" | "account" | "people" | "network" | "all";
 
 export type AccountUsage = {
   period: { start: string; asOf: string; timeZone: string };

@@ -39,6 +39,11 @@ Connect provider keys in Settings → AI & models, assign and save Transcription
 
 ## Documentation
 
+Administrators can optionally protect instance-wide downloads using a WireGuard
+profile uploaded in Settings. The [single-container VPN setup](docs/guide/self-hosting.md#download-vpn)
+requires the optional Compose override on a supported Linux Docker host. Enabled
+protection pauses downloads during VPN outages without direct fallback.
+
 Start with [Getting started](docs/guide/getting-started.md), [Shortcuts](docs/guide/capture.md), or the [guide overview](docs/guide/index.md). The intended public [documentation site](https://social-knowledge.stephenjoly.net/docs/) will serve `/docs/` after accepted deployment; use these repository guides until then. Detailed configuration, API, security, backups, and development instructions live there.
 
 ## Traffic analytics

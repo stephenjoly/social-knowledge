@@ -21,6 +21,7 @@ import type { LibraryPublisher } from "./library-publisher.js";
 import type { AiProviderService } from "./ai-providers.js";
 import { safeVideoProgressMessage } from "./activity.js";
 import type { DownloadResult, JobStatus } from "./types.js";
+import { DownloadNetworkPaused, type DownloadNetworkService } from "./download-network.js";
 import { WorkerLock } from "./worker-lock.js";
 import { normalizeSocialUrl } from "./url.js";
 import type { SocialPlatform } from "./platform-connections.js";
@@ -50,6 +51,7 @@ interface WorkerServices {
   notifier: Notifier;
   libraryPublisher: LibraryPublisher;
   aiProviders: AiProviderService;
+  downloadNetwork?: DownloadNetworkService;
 }
 
 export class JobWorker {
@@ -123,6 +125,7 @@ export class JobWorker {
     }
     this.waiting = undefined;
     try {
+      this.services.downloadNetwork?.recoverInterruptedDownloads();
       this.services.store.recoverInterruptedJobs();
       new ReprocessStore(this.services.store).recover();
     } catch (error) {
@@ -227,7 +230,9 @@ export class JobWorker {
         return;
       }
       if (this.stopping) return;
-      const job = this.services.store.claimNext();
+      const downloadsAllowed = !this.services.downloadNetwork || await this.services.downloadNetwork.canDownload();
+      if (this.stopping) return;
+      const job = this.services.store.claimNext(downloadsAllowed);
       if (!job) {
         await reprocess();
         return;
@@ -502,6 +507,12 @@ export class JobWorker {
           .catch(() => log.warn("notification failed"));
         log.info("job complete");
       } catch (error) {
+        if (error instanceof DownloadNetworkPaused && this.services.downloadNetwork) {
+          await this.services.downloadNetwork.deferDownload(job.id);
+          this.services.events.publish("job", { id: job.id, status: "queued" });
+          log.info("download waiting for protected network");
+          return;
+        }
         const stage = this.services.store.get(job.id)?.status;
         const failure = normalizeFailure(error, stage ?? undefined);
         this.services.store.fail(job.id, failure, this.config.maxAttempts);
