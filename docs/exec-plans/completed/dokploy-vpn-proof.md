@@ -113,5 +113,31 @@ the homelab topology inventory.
 
 Only the new resource is affected. Stop it through Dokploy on failure; never fix
 permissions through direct Docker commands. Do not request fresh volumes.
+
+## Read-only follow-up — 2026-12-08
+
+The original fingerprint difference is now explained. The rollback snapshot for
+deployment `MekHZ03Ei-2oy30Omc6Yo` exactly reproduces the initial fingerprint.
+Comparing that snapshot with current Dokploy settings identifies one field:
+the `/media` mount's `volumeName` changed to a NAS-backed volume. Its mount record
+ID and destination were retained. The other tracked fields, including environment
+values and the database/vault mounts, match the original snapshot.
+
+The original media volume is still present. A read-only manifest comparison found
+all 56,663 original files at matching relative paths and sizes in the NAS volume,
+plus 11,839 additional files. This was an inventory/size comparison, not a full
+content-checksum verification. No storage rollback or production mutation was
+performed during this follow-up. The available audit API was access-restricted,
+so the actor that made the storage change was not attributed.
+
+Separately, release PR #110 deployed Usage & storage at 04:40 UTC, after the
+original warning. That later release accounts for the container restart observed
+during diagnosis; it does not account for the earlier mount fingerprint. The
+current 23 environment values, four mounts and file-based ingress match Dokploy's
+saved configuration, and both container and public health checks pass.
+
+This resolves the configuration discrepancy noted above. Any later VPN Compose
+cutover must preserve the current NAS-backed media mapping alongside the existing
+database/vault volumes, credentials and URL.
 Production migration needs separate approval, verified backups, preserved external
 volumes/keys, one SQLite writer and a VPN-capable rollback image.
