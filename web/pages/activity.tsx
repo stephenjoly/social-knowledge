@@ -32,6 +32,7 @@ import { formatPreciseDuration } from "../shared/format";
 import { ActionButton, Card, Select, cx } from "../components/ui/primitives";
 import "../activity.css";
 import { isAnalysisFailure, safeVideoProgressMessage } from "../../src/activity";
+import { api } from "../shared/api";
 import {
   failedBeforePublication,
   isActiveRun,
@@ -757,6 +758,19 @@ export function ActivityView({
   onOpenCapture,
 }: ActivityViewProps) {
   const [copyFeedback, setCopyFeedback] = useState("");
+  const [networkWaiting, setNetworkWaiting] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const status = await api<{ protected: boolean; waiting: boolean }>("/api/v1/download-network", { signal: controller.signal });
+        if (!controller.signal.aborted) setNetworkWaiting(status.waiting);
+      } catch { /* Existing page errors handle loss of the application connection. */ }
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 5000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, []);
   const [troubleshooting, setTroubleshooting] = useState(false);
   const inspectorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -851,6 +865,9 @@ export function ActivityView({
 
   return (
     <div className="activity-page">
+      {networkWaiting && <p className="activity-feedback" role="status">
+        Downloads are paused while the VPN reconnects. Queued captures will resume automatically; retry attempts are preserved.
+      </p>}
       <div className="activity-header">
         <div className="activity-header-text">
           <span className="activity-kicker">Live progress</span>

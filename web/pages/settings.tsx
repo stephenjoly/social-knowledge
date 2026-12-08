@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Plus,
   Smartphone,
+  ShieldCheck,
   Sparkles,
   Upload,
   UserRound,
@@ -37,6 +38,7 @@ import {
 import { MyAccount, PeopleAccess, type AccountUser } from "../account-settings";
 import { UsageSettings } from "../settings-usage";
 import { ShortcutSetup } from "../shortcut-setup";
+import { DownloadNetworkSettings } from "../download-network-settings";
 import { AiSetupProgress, nextAiSetupStep, type AiSetupStep } from "../ai-setup-progress";
 import { confirmDiscardUnsaved, useUnsavedChanges } from "../unsaved-changes";
 import {
@@ -80,7 +82,7 @@ import {
   analysisOptions,
 } from "../shared/format";
 
-type ContentTopic = "account" | "ai" | "connections" | "api" | "data" | "usage" | "people";
+type ContentTopic = "account" | "ai" | "connections" | "api" | "data" | "usage" | "people" | "network";
 
 const settingsGroups: Array<{
   label: string;
@@ -101,7 +103,10 @@ const settingsGroups: Array<{
   {
     label: "Administration",
     adminOnly: true,
-    topics: [{ id: "people", label: "People & access", icon: UsersRound }],
+    topics: [
+      { id: "people", label: "People & access", icon: UsersRound },
+      { id: "network", label: "Download networking", icon: ShieldCheck },
+    ],
   },
 ];
 
@@ -898,7 +903,7 @@ export function Settings({
   const view: ContentTopic =
     topic === "overview" ||
     topic === "all" ||
-    (topic === "people" && user?.role !== "admin")
+    ((topic === "people" || topic === "network") && user?.role !== "admin")
       ? "account"
       : topic;
   const previousView = useRef(view);
@@ -923,9 +928,11 @@ export function Settings({
   );
   const aiTestBlocked = aiSettingsDirty || savingAiSelections;
   const [accountUnsaved, setAccountUnsaved] = useState<string | null>(null);
+  const [networkUnsaved, setNetworkUnsaved] = useState<string | null>(null);
   const unsavedSummary =
     view === "account"
       ? accountUnsaved
+      : view === "network" ? networkUnsaved
       : view === "ai" && aiSettingsDirty && aiState
         ? `AI & models: ${describeAiChanges(aiState.selections, currentAiSelections, configuredAiProviders)}.`
         : null;
@@ -1258,6 +1265,7 @@ export function Settings({
           />
         )}
         {view === "people" && user && <PeopleAccess currentUser={user} />}
+        {view === "network" && user?.role === "admin" && <DownloadNetworkSettings onUnsavedChange={setNetworkUnsaved} />}
         {view === "ai" && (
           <>
             <SettingsPageHeader

@@ -201,6 +201,15 @@ export class JobStore {
     this.database.pragma("foreign_keys = ON");
     this.migrate();
     this.database.exec(`
+      CREATE TABLE IF NOT EXISTS download_network_settings (
+        id INTEGER PRIMARY KEY CHECK(id=1),
+        enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+        encrypted_profile TEXT,
+        updated_at TEXT,
+        updated_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        last_test_at TEXT,
+        last_test_ip TEXT
+      );
       CREATE TABLE IF NOT EXISTS reprocess_runs (
         id TEXT PRIMARY KEY,
         owner_user_id TEXT NOT NULL REFERENCES users(id),
@@ -599,15 +608,17 @@ export class JobStore {
       failedImports: Number(row.failedImports ?? 0),
     };
   }
-  claimNext() {
+  claimNext(downloadsAllowed = true) {
     return this.database.transaction(() => {
       const now = new Date().toISOString();
       const row = this.database
         .prepare(
           `SELECT j.id, EXISTS(SELECT 1 FROM saved_job_videos v WHERE v.job_id=j.id) AS videoSaved
-           FROM jobs j WHERE j.status='queued' AND j.next_attempt_at<=? ORDER BY j.created_at LIMIT 1`,
+           FROM jobs j WHERE j.status='queued' AND j.next_attempt_at<=?
+           AND (? OR EXISTS(SELECT 1 FROM saved_job_videos v WHERE v.job_id=j.id))
+           ORDER BY j.created_at LIMIT 1`,
         )
-        .get(now) as { id: string; videoSaved: number } | undefined;
+        .get(now, Number(downloadsAllowed)) as { id: string; videoSaved: number } | undefined;
       if (!row) return null;
       const status = row.videoSaved ? "processing" : "downloading";
       this.database

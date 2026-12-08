@@ -1,0 +1,8 @@
+FROM sk-wireguard-app:task
+USER root
+COPY scripts/test-vpn-linux.py /opt/vpn/test-vpn-linux.py
+COPY test/fixtures/vpn/fake-yt-dlp.py /usr/local/bin/yt-dlp
+RUN chmod 755 /usr/local/bin/yt-dlp
+ENV SK_VPN_SUPERVISOR_MODULE=/opt/social-knowledge/vpn-supervisor.py
+ENV SK_VPN_TEST_APPLICATION=1
+ENTRYPOINT ["python3", "/opt/vpn/test-vpn-linux.py"]

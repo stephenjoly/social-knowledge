@@ -1,0 +1,52 @@
+# Standalone Dokploy Compose acceptance resource. Do not combine with compose.yaml.
+# Dokploy supplies the source checkout, environment, domain and isolated network.
+services:
+  social-knowledge:
+    build:
+      context: .
+      target: vpn-proof
+      args:
+        VCS_REF: ${VPN_PROOF_REVISION:?Set the full proof source commit in Dokploy}
+    user: "0:0"
+    command: ["python3", "/opt/social-knowledge/vpn-supervisor.py"]
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, SYS_ADMIN, SETUID, SETGID, NET_BIND_SERVICE, KILL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=256m
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8787"
+      APP_URL: ${APP_URL:?Set the dedicated proof URL in Dokploy}
+      API_TOKEN: ${API_TOKEN:?Set an independent random token in Dokploy}
+      PLATFORM_CREDENTIALS_KEY: ${PLATFORM_CREDENTIALS_KEY:?Set an independent encryption key in Dokploy}
+      AI_CREDENTIALS_KEY: ${AI_CREDENTIALS_KEY:?Set an independent encryption key in Dokploy}
+      DATA_DIR: /data
+      VAULT_DIR: /vault
+      MEDIA_DIR: /media
+      LOG_LEVEL: silent
+      DEMO_ACCOUNTS_ENABLED: "false"
+      FETCH_COMMENTS: "false"
+      MAX_DURATION_SECONDS: "1800"
+      MAX_DOWNLOAD_BYTES: "524288000"
+      VPN_PROOF_RUN_ID: ${VPN_PROOF_RUN_ID:?Set a unique proof run ID in Dokploy}
+      VPN_PROOF_SOURCE_URL: ${VPN_PROOF_SOURCE_URL:-}
+    expose: ["8787"]
+    volumes:
+      - data:/data
+      - vault:/vault
+      - media:/media
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8787/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: local
+volumes:
+  data:
+  vault:
+  media:

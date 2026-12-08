@@ -24,6 +24,8 @@ import type { Translator } from "../src/translator.js";
 import type { AnalysisResult, DownloadResult, JobRecord, ProcessedMedia } from "../src/types.js";
 import { VaultWriter } from "../src/vault-writer.js";
 import { JobWorker } from "../src/worker.js";
+import { DownloadNetworkService } from "../src/download-network.js";
+import { SyntheticVpnSupervisor, syntheticVpnProfile } from "./vpn-fixtures.js";
 import { testConfig } from "./helpers.js";
 
 const roots: string[] = [];
@@ -103,11 +105,12 @@ function workerFixture(config: AppConfig, job: JobRecord) {
   const process = vi.fn(async (input: DownloadResult): Promise<ProcessedMedia> =>
     ({ ...input, audioPath: null, framePaths: [] }));
   const analyze = vi.fn(async () => analysis);
-  async function tick(store: JobStore) {
+  async function tick(store: JobStore, downloadNetwork?: DownloadNetworkService) {
     const log = { child: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     log.child.mockReturnValue(log);
     const worker = new JobWorker(config, {
       store, events: new EventHub(),
+      ...(downloadNetwork ? { downloadNetwork } : {}),
       aiProviders: { enterUser: vi.fn() } as unknown as AiProviderService,
       downloader: { download } as unknown as MediaDownloader,
       processor: { process } as unknown as MediaProcessor,
@@ -128,6 +131,29 @@ function workerFixture(config: AppConfig, job: JobRecord) {
   }
   return { bytes, workDir, metadata, download, process, analyze, tick };
 }
+
+it("continues saved-video retries during a VPN outage without claiming fresh downloads", async () => {
+  const { config } = await savedVideoConfig();
+  const store = openStore(config);
+  const owner = store.createInitialUser("vpn-saved-video-owner", "unused")!;
+  const job = createReelJob(store, owner.id, "vpn-saved-video");
+  const fixture = workerFixture(config, job);
+  fixture.analyze.mockRejectedValueOnce(new Error("synthetic analysis interruption"));
+  await fixture.tick(store);
+  expect(store.hasSavedVideo(owner.id, job.id)).toBe(true);
+  expect(store.retry(job.id)).toBe(true);
+  const pending = createReelJob(store, owner.id, "vpn-needs-download");
+  store.database.prepare("UPDATE jobs SET created_at='2000-01-01T00:00:00.000Z' WHERE id=?").run(pending.id);
+  const supervisor = new SyntheticVpnSupervisor();
+  const network = new DownloadNetworkService(config, store, supervisor);
+  await network.enable(owner.id, { profile: syntheticVpnProfile });
+  supervisor.runtime.ready = false;
+  await fixture.tick(store, network);
+  expect(fixture.download).toHaveBeenCalledOnce();
+  expect(fixture.analyze).toHaveBeenCalledTimes(2);
+  expect(store.getOwned(owner.id, job.id)?.status).toBe("complete");
+  expect(store.getOwned(owner.id, pending.id)).toMatchObject({ status: "queued", attempts: 0 });
+});
 
 it.each(["present", "missing", "symlink"])(
   "keeps video through terminal AI failure and retries after reopening SQLite (%s)",
