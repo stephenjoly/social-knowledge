@@ -10,6 +10,12 @@ Use **Test connection** after saving to explicitly test transcription, structure
 
 Operators must preserve the [credential encryption keys](./self-hosting.md#credential-encryption) across restarts and backups.
 
+## Usage & storage
+
+Open **Settings → Usage & storage** to see estimated AI spend in US dollars for the current month in your time zone. The three rows show recording time submitted for capture transcription, analysis runs, and completed Ask AI replies. Spend includes recorded provider calls for those tasks and connection tests. Tracking starts when the feature is installed. Estimates use bundled public rates for supported models. If a provider supplies incomplete usage or the model has no bundled rate, the affected estimate is unavailable.
+
+**Video storage** shows the current recorded size and count of your saved original videos. An original retained while analysis is pending or failed counts once, including after publication. Transcripts, audio extracts, thumbnails, and export files are outside this total.
+
 ## Languages
 
 Language preferences live under Settings → Data & export. Changes apply to new captures; existing notes retain their language. Each user can select a default language and independently enable or disable translation of foreign-language captures. Both the original and translated transcript remain visible and searchable.

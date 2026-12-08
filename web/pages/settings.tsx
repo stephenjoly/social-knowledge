@@ -8,6 +8,7 @@ import {
   Database,
   Download,
   FileArchive,
+  HardDrive,
   Info,
   KeyRound,
   Link2,
@@ -34,6 +35,7 @@ import {
   type StatusTone,
 } from "../components/ui/primitives";
 import { MyAccount, PeopleAccess, type AccountUser } from "../account-settings";
+import { UsageSettings } from "../settings-usage";
 import { ShortcutSetup } from "../shortcut-setup";
 import { AiSetupProgress, nextAiSetupStep, type AiSetupStep } from "../ai-setup-progress";
 import { confirmDiscardUnsaved, useUnsavedChanges } from "../unsaved-changes";
@@ -78,7 +80,7 @@ import {
   analysisOptions,
 } from "../shared/format";
 
-type ContentTopic = "account" | "ai" | "connections" | "api" | "data" | "people";
+type ContentTopic = "account" | "ai" | "connections" | "api" | "data" | "usage" | "people";
 
 const settingsGroups: Array<{
   label: string;
@@ -93,6 +95,7 @@ const settingsGroups: Array<{
       { id: "connections", label: "Connections", icon: Link2 },
       { id: "api", label: "API keys", icon: KeyRound },
       { id: "data", label: "Data & export", icon: Database },
+      { id: "usage", label: "Usage & storage", icon: HardDrive },
     ],
   },
   {
@@ -393,6 +396,7 @@ export function Settings({
   const [loadError, setLoadError] = useState("");
   const dialog = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const navigation = useRef<HTMLElement>(null);
   const paneBody = useRef<HTMLDivElement>(null);
   const [saveBarSlot, setSaveBarSlot] = useState<HTMLDivElement | null>(null);
   const closeRef = useRef(onClose);
@@ -931,6 +935,19 @@ export function Settings({
     if (!confirmDiscardUnsaved(unsavedSummary)) return;
     setTopic(next);
   };
+  useEffect(() => {
+    const nav = navigation.current;
+    const selected = nav?.querySelector('[aria-current="page"]');
+    if (!nav || !selected) return;
+    // The tab width can change after the settings font loads or the modal reflows.
+    const observer = new ResizeObserver(() => {
+      if (nav.scrollWidth > nav.clientWidth)
+        selected.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    observer.observe(nav);
+    observer.observe(selected);
+    return () => observer.disconnect();
+  }, [view]);
   // Unsaved task model choices belong to AI & models; leaving it discards them,
   // which navigation has already confirmed.
   const previousAiView = useRef(view);
@@ -1162,7 +1179,7 @@ export function Settings({
         aria-modal="true"
         aria-label="Settings"
       >
-        <nav className="sm-nav" aria-label="Settings sections">
+        <nav ref={navigation} className="sm-nav" aria-label="Settings sections">
           <h2 className="sm-nav-title">Settings</h2>
           {visibleGroups.map((group) => (
             <div className="sm-nav-group" role="group" aria-label={group.label} key={group.label}>
@@ -1222,6 +1239,7 @@ export function Settings({
           <div className="sm-pane-body" ref={paneBody}>
             {banner}
       <div className="st-column">
+        {view === "usage" && user && <UsageSettings key={user.id} />}
         {view === "account" && user && (
           <MyAccount
             user={user}

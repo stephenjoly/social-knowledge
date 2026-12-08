@@ -522,7 +522,9 @@ export function buildApp(
         selection?.provider,
         selection?.model,
         selection?.thinkingLevel,
+        "ask",
       );
+      aiProviderService.recordAskReply(userId);
       request.log.info(
         {
           conversationId,
@@ -1279,6 +1281,23 @@ export function buildApp(
         invitationUrl: `${config.appUrl.replace(/\/$/, "")}/login#invite=${token}`,
       };
     };
+    protectedApi.get("/api/v1/account/usage", async (request, reply) => {
+      reply.header("Cache-Control", "no-store");
+      const query = z.object({ timeZone: z.string().min(1).max(100).optional() })
+        .strict().safeParse(request.query);
+      const timeZone = query.success ? validTimeZone(query.data.timeZone) : null;
+      if (!timeZone) return reply.code(400).send({ error: "invalid_request" });
+      const ownerUserId = auth.user(request)!.id;
+      const now = Date.now();
+      const { year, month } = localDateParts(now, timeZone);
+      const start = localMidnight(year, month, 1, timeZone);
+      const asOf = new Date(now).toISOString();
+      return {
+        period: { start, asOf, timeZone },
+        ai: store.aiUsage(ownerUserId, start, asOf),
+        videoStorage: store.videoStorage(ownerUserId),
+      };
+    });
     protectedApi.patch("/api/v1/account/profile", async (request, reply) => {
       const input = z.object({
         displayName: z.string().trim().min(1).max(100).nullable().optional(),

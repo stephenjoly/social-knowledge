@@ -5,7 +5,7 @@ import { buildApp } from "../src/app.js";
 import { JobStore } from "../src/db.js";
 import { EventHub } from "../src/events.js";
 import { testConfig } from "../test/helpers.js";
-import { seedSavedVideoFailure, seedUiFixture } from "./ui-fixture.js";
+import { fixtureAccount, seedSavedVideoFailure, seedUiFixture, seedUsageReview } from "./ui-fixture.js";
 import type { AskService } from "../src/ask.js";
 import { seedAskReviewFixture, syntheticReviewAsk } from "../src/ask-review-fixture.js";
 import { seedVideoReviewFixture } from "./video-review-fixture.js";
@@ -32,8 +32,12 @@ if (process.env.E2E_UI_FIXTURE === "true") {
     throw new Error(`Synthetic UI fixture blocked outbound fetch to ${new URL(url).origin}`);
   }) as typeof fetch;
   const user = await seedUiFixture(store, config);
-  if (process.env.SAVED_VIDEO_REVIEW === "true")
+  if (process.env.SAVED_VIDEO_REVIEW === "true" || process.env.USAGE_STORAGE_REVIEW === "true")
     await seedSavedVideoFailure(store, config, user.id);
+  if (process.env.USAGE_STORAGE_REVIEW === "true") {
+    seedUsageReview(store, user.id);
+    config.demoAccounts.push({ ...fixtureAccount, role: "member" });
+  }
   // The existing smoke role enables deterministic streaming/cancel/retry probes.
   store.database.prepare("UPDATE users SET role='smoke' WHERE id=?").run(user.id);
   syntheticAsk = {
