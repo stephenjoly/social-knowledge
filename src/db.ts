@@ -905,10 +905,20 @@ export class JobStore {
       params.push(`%${query.topic.toLowerCase()}%`);
     }
     if (query.search) {
-      where.push(
-        "c.id IN (SELECT capture_id FROM captures_fts WHERE captures_fts MATCH ?)",
-      );
-      params.push(query.search.replace(/["']/g, " ").trim() + "*");
+      const tokens = query.search
+        .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 12);
+      if (tokens.length) {
+        where.push(
+          "c.id IN (SELECT capture_id FROM captures_fts_v2 WHERE captures_fts_v2 MATCH ?)",
+        );
+        params.push(tokens.map((token) => `"${token}"*`).join(" AND "));
+      } else {
+        where.push("1 = 0");
+      }
     }
     params.push(query.limit + 1);
     const orderBy =
