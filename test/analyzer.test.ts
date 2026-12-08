@@ -53,6 +53,10 @@ describe("Analyzer", () => {
       "Seller A sells lamps.",
       "Seller B sells miniature furniture.",
     ]);
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ model: expect.any(String) }),
+      { timeout: 120_000, maxRetries: 1 },
+    );
     const request = create.mock.calls[0]?.[0] as {
       instructions?: string;
       text?: { format?: unknown };

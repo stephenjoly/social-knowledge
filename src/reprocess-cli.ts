@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import { loadConfig } from "./config.js";
 import { JobStore } from "./db.js";
 import { AiProviderService } from "./ai-providers.js";
@@ -11,7 +12,8 @@ import { LibraryPublisher } from "./library-publisher.js";
 try {
   const result = await runReprocessCli(process.argv.slice(2), async command => {
     const config = loadConfig();
-    await mkdir(config.workDir, { recursive: true });
+    const workDir = path.join(config.dataDir, "reprocess-cli-work");
+    await mkdir(workDir, { recursive: true });
     const store = new JobStore(config.databasePath);
     try {
       // Resolve scope before credentials or model calls.
@@ -19,7 +21,7 @@ try {
       const providers = command.mode === "dry-run" ? new AiProviderService(store, config) : undefined;
       const analyzer = providers ? createVideoAnalyzer(providers, config) : undefined;
       const repair = new Reanalysis({
-        store, mediaDir: config.mediaDir, vaultDir: config.vaultDir, workDir: config.workDir,
+        store, mediaDir: config.mediaDir, vaultDir: config.vaultDir, workDir,
         ...(providers && analyzer ? {
           processor: new MediaProcessor(undefined, { maxDurationSeconds: config.maxDurationSeconds }),
           analyzer: { analyze: (...args: Parameters<typeof analyzer.analyze>) => providers.runForUser(command.ownerUserId, () => analyzer.analyze(...args)) },

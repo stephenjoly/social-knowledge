@@ -18,7 +18,7 @@ export class Transcriber {
       file: createReadStream(audioPath),
       model,
       response_format: "json",
-    });
+    }, { timeout: 180_000, maxRetries: 1 });
     this.recordUsage?.(userId, model, result.usage, audioSeconds);
     return result.text.trim();
   }

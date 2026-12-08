@@ -102,6 +102,21 @@ export function failureCopy(code: FailureCode) {
   return copy[code];
 }
 
+/** Safe log fields only; never serialize a thrown value or its cause. */
+export function safeErrorMeta(error: unknown): { errorName?: string; errorStatus?: number } {
+  if (!error || typeof error !== "object") return {};
+  const rawName = "name" in error ? error.name : undefined;
+  // Some SDK error subclasses inherit the generic Error.name.
+  const name = rawName === "Error" && error instanceof Error && typeof error.constructor === "function"
+    ? error.constructor.name : rawName;
+  const status = "status" in error ? error.status : undefined;
+  return {
+    ...(typeof name === "string" && /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(name) ? { errorName: name } : {}),
+    ...(typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599
+      ? { errorStatus: status } : {}),
+  };
+}
+
 export function normalizeFailure(error: unknown, stage?: string) {
   if (error instanceof CaptureFailure) {
     return {

@@ -107,6 +107,36 @@ describe("chat-first API", () => {
     };
   }
 
+  it("logs safe metadata for an Ask provider failure without serializing the error", async () => {
+    const { app, store, owner, headers, answer } = await fixture();
+    const chat = store.createConversation(owner.id)!;
+    const privatePath = "/private/provider/fixture";
+    answer.mockRejectedValueOnce(Object.assign(
+      new Error(`synthetic private message at ${privatePath}`, { cause: new Error(privatePath) }),
+      { name: "ProviderTimeoutError", status: 504, path: privatePath },
+    ));
+    const errorLog = vi.fn();
+    app.addHook("onRequest", (request, _reply, done) => {
+      request.log.error = errorLog;
+      done();
+    });
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/conversations/${chat.id}/messages`,
+      headers,
+      payload: { message: "Synthetic question" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.body).not.toContain(privatePath);
+    expect(errorLog).toHaveBeenCalledExactlyOnceWith({
+      conversationId: chat.id,
+      assistantId: store.getConversation(owner.id, chat.id)!.messages.at(-1)!.id,
+      errorCode: "provider_error",
+      errorName: "ProviderTimeoutError",
+      errorStatus: 504,
+    }, "Ask AI attempt failed");
+  });
+
   it("keeps null sufficiency through disk reload, retry completion and owner isolation", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "ask-null-persistence-"));
     const filename = path.join(root, "chat.sqlite");
