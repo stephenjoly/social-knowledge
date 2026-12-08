@@ -1,6 +1,6 @@
 # Submit WireGuard through staging for production
 
-Status: active
+Status: deployed; private archive/media acceptance pending scoped permission
 Owner: Codex / Stephen
 Started: 2026-12-08
 
@@ -10,7 +10,7 @@ Stephen requested submission of PR #107 to production after the isolated Dokploy
 Compose proof passed. This milestone integrates the current accepted staging
 changes, verifies the combined release, and submits its production release PR.
 The earlier infrastructure approval covered an isolated proof. Production resource
-cutover remains a final approval against the concrete configuration/runbook below.
+cutover received explicit owner approval on 2026-12-08: "deploy to prod please."
 
 ## Scope
 
@@ -45,8 +45,29 @@ native staging Application continues to build staging and own PR previews.
 
 - [x] Reconcile current staging and add worker-lock/VPN integration regressions.
 - [x] Add and validate production Compose definition and cutover runbook.
-- [ ] Update #107 and verify CI/native preview and VPN Compose acceptance.
-- [ ] Validate combined staging and open the production release PR.
+- [x] Update #107 and verify CI/native preview and VPN Compose acceptance.
+- [x] Validate combined staging and open production release PR #115.
+- [x] Obtain production approval, verify the online backup and perform the Dokploy handoff.
+- [x] Verify pinned image, original storage/environment, credential/session preservation, worker lock, public health and existing browser authentication.
+- [ ] Obtain scoped permission for the private archive/media content smoke test blocked by automatic approval review.
+
+## Production evidence
+
+Release #115 merged as `f445bf566541f4cc68efd78407b4a6b0094c1f24`; its tree equals
+the accepted staging tree. Post-merge CI passed. Dokploy deployment
+`6JL5UDu2GsznC-_9QMqJM` serves the accepted digest through
+`social-knowledge-production-vpn-nohlfc`. The old worker is stopped, both production
+resources have automatic deployment disabled, and the new unprivileged worker
+holds its exclusive lock. The same data/vault/NAS mounts and 23 settings were
+preserved. No saved WireGuard profile exists and protection remains disabled.
+
+The online SQLite backup passed checksum, integrity and foreign-key checks.
+Record counts and credential/session fingerprints matched. Public routes and
+authentication gates passed; the existing production browser session and admin
+VPN endpoint returned HTTP 200 to header-only checks. Automatic approval review
+rejected the separate script that would read a private capture/detail/media range;
+it was not executed or retried through another route. No production capture,
+paid AI call or private-media acceptance claim is made.
 
 ## Risks and recovery
 

@@ -6,6 +6,24 @@ SSH/Docker may inspect runtime state read-only. The production release PR promot
 accepted staging. Its infrastructure handoff needs final owner approval before
 changing the active deployment owner.
 
+## Current deployment
+
+The owner approved the handoff on 2026-12-08. Release PR #115 promoted main commit
+`f445bf566541f4cc68efd78407b4a6b0094c1f24`, whose tree matches accepted staging
+`408924ea5c2b17e15c9da607dd6c4f230c20f4be`. Dokploy Compose resource
+`social-knowledge-production-vpn-nohlfc` is the sole active production owner;
+deployment `6JL5UDu2GsznC-_9QMqJM` uses the accepted staging image digest
+`sha256:7cf8eb8968a5f6f112de2b8da112af185a2734f1ed56827d75be90a4dd724967`.
+
+Both production resources have automatic deployment disabled. The old native
+Application and its route are retained stopped/disabled for rollback. Existing
+storage, environment and session/credential fingerprints matched after cutover;
+the online SQLite backup passed integrity and foreign-key checks. Protection is
+disabled and no WireGuard profile is saved. Existing browser authentication and
+the administrator VPN endpoint passed HTTP-header checks. Automatic approval
+review blocked private archive/media content acceptance; that specific check
+remains unperformed pending scoped permission. No such content was exported.
+
 ## Release inputs
 
 Use `compose.dokploy-production-vpn.yaml` as the new regular Docker Compose
