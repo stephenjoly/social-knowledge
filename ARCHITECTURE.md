@@ -117,7 +117,7 @@ continue. Runtime health is independent of VPN readiness.
 | Archive | `src/archive.ts`, `src/vault-writer.ts`, `src/library-publisher.ts` | Durable media, Markdown notes, library publication |
 | Knowledge access | `src/knowledge.ts`, `src/ask.ts`, `src/mcp.ts`, `src/openapi.ts` | Search, role-preserving conversational retrieval, compaction checkpoints, read-only agent access and contracts |
 | Connections | `src/oauth.ts`, `src/platform-connections.ts` | MCP authorization and encrypted platform credentials |
-| Browser UI | `web/`, `docs/roadmap/2026-09-24/` | Authenticated dashboard consumes HTTP APIs rather than storage directly; the canonical roadmap dashboard and its Markdown source are copied into the UI build for the public `/roadmap` route |
+| Browser UI | `web/`, `docs/roadmap/2026-12-08/` | Authenticated dashboard consumes HTTP APIs rather than storage directly; the canonical roadmap dashboard and its Markdown source are copied into the UI build for the public `/roadmap` route |
 | Operations | `Dockerfile`, `compose*.yaml`, `deploy/`, `scripts/` | Reproducible build, deployment, smoke checks and rollback |
 
 ## Dependency direction
