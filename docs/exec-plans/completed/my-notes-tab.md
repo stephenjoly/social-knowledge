@@ -1,15 +1,15 @@
 # A separate My Notes tab and personal recall
 
-Status: approved and in progress
+Status: implemented and verified locally for staging review
 Owner: Codex
 Started: 2026-12-13
 
 ## Context
 
 “I'd buy this for my parents” explains why someone saved a reel. It belongs
-to the person who saved it. The current capture analyzer receives that text
-on first processing and reanalysis. MCP can find a matching reel but cannot
-read the note that matched.
+to the person who saved it. Before this change the capture analyzer received
+that text on first processing and reanalysis. MCP could find a matching reel
+but could not read the note that matched.
 
 ## Scope
 
@@ -43,9 +43,9 @@ read the note that matched.
 Reuse the linked job, existing owner-checked endpoints and note search index.
 No schema changes. Extend the current viewer and draft PR.
 
-- [ ] Separate the tab and exclude notes from capture analysis.
-- [ ] Verify Ask recall and MCP access with synthetic data.
-- [ ] Check desktop and phone, update guides and verify the preview.
+- [x] Separate the tab and exclude notes from capture analysis.
+- [x] Verify Ask recall and MCP access with synthetic data.
+- [x] Check desktop and phone and update guides.
 
 ## Decisions
 
@@ -55,6 +55,9 @@ text of an individual note on explicit request.
 
 ## Verification and recovery
 
-Run focused analyzer, owner isolation, Ask, MCP and Playwright tests plus
-`npm run check`. Revert the feature changes to restore the previous viewer
-and tool contracts while preserving saved notes in `jobs.user_note`.
+`npm run check` passed with 805 application and seven supervisor tests.
+All 18 Chromium and 16 non-clipboard WebKit viewer checks passed. The Ask
+test uses a simulated model and real SQLite retrieval for the gift question.
+The [draft PR](https://github.com/stephenjoly/social-knowledge/pull/121)
+tracks CI and live preview checks. Revert the feature changes to restore the
+previous viewer and tool contracts while preserving `jobs.user_note`.
