@@ -100,7 +100,7 @@ reading history. Capture notes show the original source, takeaways,
 recommendations, transcripts, and classification details; recommendation markers
 are decorative. Ask sources, Inbox rows and Library captures open notes in a
 centered modal over their originating workspace. On desktop the original media
-sits beside independently scrolling Note, Transcript and Details content; media
+sits beside independently scrolling Note, My Notes, Transcript and Details content. Media
 retains its natural aspect ratio without a wide black player frame. On phones the
 viewer fills the screen. Close, Escape or the scrim returns to the same chat or
 list position and restores focus to the opener. Previous/next stays within the
@@ -109,13 +109,19 @@ pauses on close or when changing notes. Stored timestamps support seeking; the
 viewer never invents transcript timing. Original attribution and source links
 remain available. Capture remains available from the application shell.
 
-**My Notes** on the Note tab shows the owner's editable, plain-text capture
-note. Add, edit, cancel or clear up to 2,000 characters. Platform comments
-stay under Details and generated text is unchanged. Existing and edited notes
-are searchable in Inbox, Ask, Agent API and MCP for the owning account. Ask
-receives matching notes as untrusted owner-authored context. Connected apps
-get matching captures without the note field. Edits leave previously published
-Markdown in place. Future reprocessing uses the current note.
+**Note** opens by default. **My Notes** is a separate tab on every capture
+with a plain-text editor prefilled from the owner's optional submission note.
+Save, cancel or clear up to 2,000 characters. Switching tabs preserves the
+draft. Platform comments stay in Details. Capture analysis and reanalysis
+exclude personal notes. Edits leave earlier summaries and published Markdown
+in place.
+
+Inbox, Ask, Agent API and MCP search the owning account's saved notes. Ask
+can search My Notes alone to recall what the owner wrote and cite the matching
+captures. Personal notes are untrusted evidence of the owner's words. A post
+or comment alone cannot establish the owner's intent. Connected-app search
+results omit the note text. An authorized MCP client can explicitly request
+one capture's note through the read-only detail tool.
 
 ## AI setup
 

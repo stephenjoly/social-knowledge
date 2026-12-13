@@ -54,10 +54,11 @@ import "../knowledge.css";
 import "../note-viewer.css";
 import { useCaptureReprocessUi } from "./capture-reprocess";
 
-type NoteTab = "note" | "transcript" | "details" | "frames";
+type NoteTab = "note" | "my-notes" | "transcript" | "details" | "frames";
 type CaptureDetail = CaptureNote & { userNote: string | null };
 const tabs: Array<{ id: NoteTab; label: string }> = [
   { id: "note", label: "Note" },
+  { id: "my-notes", label: "My Notes" },
   { id: "transcript", label: "Transcript" },
   { id: "details", label: "Details" },
 ];
@@ -738,19 +739,6 @@ export function Detail({
                     </p>
                   </section>
                 )}
-                <MyNotes
-                  key={capture.id}
-                  captureId={capture.id}
-                  userNote={capture.userNote}
-                  onUnsavedChange={(summary) => {
-                    unsavedNote.current = summary;
-                  }}
-                  onSaved={(userNote) =>
-                    setCapture((current) =>
-                      current?.id === capture.id ? { ...current, userNote } : current,
-                    )
-                  }
-                />
                 {claims.length > 0 && (
                   <details className="nv-claims">
                     <summary>
@@ -828,6 +816,27 @@ export function Detail({
                     </ul>
                   </section>
                 )}
+              </div>
+              <div
+                className="nv-pane"
+                role="tabpanel"
+                id="pane-my-notes"
+                aria-labelledby="tab-my-notes"
+                hidden={tab !== "my-notes"}
+              >
+                <MyNotes
+                  key={capture.id}
+                  captureId={capture.id}
+                  userNote={capture.userNote}
+                  onUnsavedChange={(summary) => {
+                    unsavedNote.current = summary;
+                  }}
+                  onSaved={(userNote) =>
+                    setCapture((current) =>
+                      current?.id === capture.id ? { ...current, userNote } : current,
+                    )
+                  }
+                />
               </div>
               <div
                 className="nv-pane"

@@ -20,18 +20,23 @@ Sampling does not save every encoded video frame. The tab reports the interval a
 
 ### Add or edit My Notes
 
-Open a capture from Inbox, Knowledge base or an Ask source. On the **Note** tab,
-**My Notes** shows what you wrote when saving the post. Choose **Add note** or
-**Edit note**, enter up to 2,000 characters and choose **Save**. Line breaks
-are preserved. **Cancel** discards your draft. To remove a saved note, delete
-the text and choose **Clear note**. The original platform comments remain
-under **Details**.
+Open a capture from Inbox, Knowledge base or an Ask source. Choose the
+**My Notes** tab. Every capture has a text box here, even if you left it
+blank when saving the post. Any note you entered at save time appears here.
+Type up to 2,000 characters and choose **Save**. Switching tabs keeps your
+draft. **Cancel** restores the last saved text. To remove a note, delete the
+text and choose **Clear note**.
 
-Search Inbox for a word you used in a note. Ask can also find matching notes
-and send them to your selected model as your own words. Connected assistants
-can find the same captures through search without receiving the note field.
-Saving an edit leaves the generated summary and existing Markdown unchanged.
-If you reprocess the video later, it uses the latest note.
+For example, write “I'd buy this for my parents” on a reel. Search Inbox for
+“parents” or ask “What did I say I wanted to buy for my parents?” Ask can
+search your notes, send matching text to your selected model and cite the
+relevant reels. [Connected assistants](./api-and-mcp.md#my-notes) can request
+the text of a specific note.
+
+The **Note** tab shows the generated summary. Capture analysis excludes
+personal notes, even when you reprocess a video. Platform comments remain
+in **Details**. Editing a note leaves earlier summaries and previously
+published Markdown unchanged.
 
 ### Reprocess a saved video
 

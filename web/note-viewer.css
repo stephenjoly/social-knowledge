@@ -81,6 +81,7 @@
 }
 .nv-tabs [role="tab"] {
   border: 0;
+  white-space: nowrap;
   background: none;
   padding: 10px 0 9px;
   font-size: 13px;
@@ -106,8 +107,9 @@
 }
 .nv-tabs [role="tablist"] {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
-  gap: 18px;
+  gap: 0 18px;
   flex: 1;
   min-width: 0;
 }
@@ -692,6 +694,7 @@
 }
 .nvm .nv-tabs {
   grid-area: tabs;
+  container: viewer-tabs / inline-size;
   padding: 0 20px 0 32px;
 }
 .nvm .nv-body {
@@ -834,21 +837,12 @@
 .nvm .nv-sec + .nv-claims {
   margin-bottom: 24px;
 }
-.nv-user-note-heading,
 .nv-user-note-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.nvm .nv-user-note-heading h2 {
-  margin: 0 auto 0 0;
-}
-.nv-user-note-heading .ui-btn {
-  color: var(--green-ink);
-}
-.nv-user-note .note-preserve,
-.nv-user-note form,
 .nv-user-note .note-dialog-error,
 .nv-user-note-actions {
   margin-top: 8px;
@@ -869,11 +863,20 @@
   outline: 2px solid var(--green);
   outline-offset: 1px;
 }
-.nv-user-note-actions > span {
-  margin-right: auto;
+.nv-user-note-actions > span,
+.nv-user-note-help {
   color: var(--muted-strong);
   font-size: var(--type-metadata);
   font-variant-numeric: tabular-nums;
+}
+.nv-user-note-actions > span:first-child {
+  margin-right: auto;
+}
+.nv-user-note-actions [role="status"]:empty {
+  display: none;
+}
+.nv-user-note-help {
+  margin: 12px 0 0;
 }
 @media (max-width: 760px) {
   .nv-user-note textarea {
@@ -934,6 +937,23 @@
   height: 28px;
   min-height: 28px;
   padding: 0 10px;
+}
+@container viewer-tabs (max-width: 480px) {
+  .nvm .nv-tabs .ask span {
+    display: none;
+  }
+  .nvm .nv-tabs .ask {
+    width: 32px;
+    padding: 0;
+  }
+  .nvm .nv-tabs [role="tablist"] {
+    column-gap: clamp(8px, calc(25cqw - 76px), 16px);
+  }
+}
+@container viewer-tabs (max-width: 330px) {
+  .nv-tabs [role="tab"] small {
+    display: none;
+  }
 }
 .nvm .nv-frame {
   flex: none;
@@ -1046,9 +1066,6 @@
 @media (max-width: 760px) {
   .nvm.capture-note {
     max-width: 100%;
-  }
-  .nvm .nv-tabs [role="tablist"] {
-    gap: 16px;
   }
   .nvm .nv-tabs .ask {
     width: 32px;
