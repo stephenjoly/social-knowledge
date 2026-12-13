@@ -103,7 +103,6 @@ export async function buildReprocessReview() {
       override async analyze(
         media: ProcessedMedia,
         _transcript: string,
-        _note: string | null,
         progress?: VideoProgressCallback,
       ): Promise<AnalysisResult> {
         const count = (attempts.get(media.metadata.id) ?? 0) + 1;

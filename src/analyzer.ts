@@ -136,7 +136,7 @@ export class Analyzer {
     private readonly options: { observer?: VisualObserver; frameCurator?: FrameCurator } = {},
   ) {}
 
-  async analyze(media: ProcessedMedia, transcript: string, userNote: string | null, onProgress?: VideoProgressCallback): Promise<AnalysisResult> {
+  async analyze(media: ProcessedMedia, transcript: string, onProgress?: VideoProgressCallback): Promise<AnalysisResult> {
     let videoUnderstanding: VideoUnderstanding | undefined;
     if ((media.frames?.length ?? 0) > 0 || media.framePaths.length > 0) {
       if (!this.options.observer) throw new Error("Video frames require a configured visual observer");
@@ -149,7 +149,6 @@ export class Analyzer {
     const context = [
       `Source URL: ${media.metadata.webpageUrl}`,
       `Creator: ${media.metadata.uploader ?? "unknown"}`,
-      `User note: ${userNote ?? "none"}`,
       `Description:\n${media.metadata.description ?? "unavailable"}`,
       `Transcript:\n${videoUnderstanding?.transcriptRelevance.kind === "unrelated" ? "Omitted from summary context: cross-modal observation found this transcript unrelated to the subject. Original retained in archive." : transcript || "unavailable"}`,
       `Selected comments:\n${comments || "unavailable"}`,
