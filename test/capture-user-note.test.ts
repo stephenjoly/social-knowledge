@@ -94,11 +94,23 @@ describe("capture user notes", () => {
     for (const invalid of [{}, { userNote: 1 }, { userNote: "x".repeat(2001) }, { ...payload, comments: [] }]) {
       expect((await update(invalid)).statusCode).toBe(400);
     }
+    expect((await app.inject({ url: "/api/v1/captures/invalid", headers })).statusCode).toBe(400);
     expect((await app.inject({ method: "PATCH", url: "/api/v1/captures/invalid/user-note", headers, payload })).statusCode).toBe(400);
     store.database.prepare("UPDATE jobs SET owner_user_id=? WHERE id=?").run(admin.id, capture.jobId);
     expect((await app.inject({ url, headers })).statusCode).toBe(404);
     expect((await update(payload)).statusCode).toBe(404);
     expect(store.get(capture.jobId)?.userNote).toBe("WeekendBrunch");
+  });
+
+  it("rolls back the note and its index entry together if reindexing fails", async () => {
+    const { store, capture, update, search } = fixture();
+    // Simulate an invalid derived record inside this disposable database.
+    store.database.prepare("UPDATE captures SET analysis_json='invalid' WHERE id=?").run(capture.id);
+    expect((await update({ userNote: "Incomplete" })).statusCode).toBe(500);
+    expect(store.get(capture.jobId)?.userNote).toBe("WeekendBrunch");
+    store.database.prepare("UPDATE captures SET analysis_json=? WHERE id=?").run(JSON.stringify(capture.analysis), capture.id);
+    expect(await search("weekend")).toHaveLength(1);
+    expect(await search("Incomplete")).toEqual([]);
   });
 
   it("finds note-only matches through Agent API and MCP without returning private text", async () => {

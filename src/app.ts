@@ -59,6 +59,7 @@ import {
 } from "./platform-connections.js";
 
 const userNoteSchema = z.string().max(2000);
+const captureIdParams = z.object({ id: z.string().uuid() });
 const submitSchema = z.object({
   url: z.string().min(1).max(4096),
   note: userNoteSchema.optional(),
@@ -2405,14 +2406,16 @@ export function buildApp(
       },
     );
     protectedApi.get("/api/v1/captures/:id", async (request, reply) => {
-      const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-      const capture = store.getOwnedCaptureDetail(auth.user(request)!.id, id);
+      const params = captureIdParams.safeParse(request.params);
+      if (!params.success)
+        return reply.code(400).send({ error: "invalid_request" });
+      const capture = store.getOwnedCaptureDetail(auth.user(request)!.id, params.data.id);
       return capture
         ? { capture }
         : reply.code(404).send({ error: "not_found" });
     });
     protectedApi.patch("/api/v1/captures/:id/user-note", async (request, reply) => {
-      const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+      const params = captureIdParams.safeParse(request.params);
       const input = updateUserNoteSchema.safeParse(request.body);
       if (!params.success || !input.success)
         return reply.code(400).send({ error: "invalid_request" });
