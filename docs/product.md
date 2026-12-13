@@ -109,6 +109,14 @@ pauses on close or when changing notes. Stored timestamps support seeking; the
 viewer never invents transcript timing. Original attribution and source links
 remain available. Capture remains available from the application shell.
 
+**My Notes** on the Note tab shows the owner's editable, plain-text capture
+note. Add, edit, cancel or clear up to 2,000 characters. Platform comments
+stay under Details and generated text is unchanged. Existing and edited notes
+are searchable in Inbox, Ask, Agent API and MCP for the owning account. Ask
+receives matching notes as untrusted owner-authored context. Connected apps
+get matching captures without the note field. Edits leave previously published
+Markdown in place. Future reprocessing uses the current note.
+
 ## AI setup
 
 AI settings separates credentials from task configuration. Compact provider rows connect or manage OpenAI and Cerebras keys. The task table chooses a connected provider, a compatible model, and a thinking level where supported. Changes remain drafts until Save changes succeeds. Transcription, Analysis, and Ask AI default have separate settings. An unset Ask default follows Analysis, preserving existing choices. New connections do not assign tasks automatically. Queued captures retain their saved models and thinking level, and disconnecting clears affected assignments.

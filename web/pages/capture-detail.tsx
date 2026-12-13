@@ -32,6 +32,7 @@ import type {
   NoteOpeningContext,
 } from "../shared/types";
 import { api, assetUrl } from "../shared/api";
+import { confirmDiscardUnsaved } from "../unsaved-changes";
 import { RecommendationText } from "../shared/recommendation-text";
 import {
   creatorHandle,
@@ -40,6 +41,7 @@ import {
   sentenceCase,
 } from "./knowledge-shared";
 import { CaptureCopyMenu } from "./capture-copy-menu";
+import { MyNotes } from "./capture-user-note";
 import { FramesPane } from "./capture-frames";
 import {
   formatDuration,
@@ -53,6 +55,7 @@ import "../note-viewer.css";
 import { useCaptureReprocessUi } from "./capture-reprocess";
 
 type NoteTab = "note" | "transcript" | "details" | "frames";
+type CaptureDetail = CaptureNote & { userNote: string | null };
 const tabs: Array<{ id: NoteTab; label: string }> = [
   { id: "note", label: "Note" },
   { id: "transcript", label: "Transcript" },
@@ -129,7 +132,7 @@ export function Detail({
   /** Retained for existing callers; all modal closes restore without scrolling. */
   restoreFocus?: boolean;
 }) {
-  const [capture, setCapture] = useState<CaptureNote | null>(null);
+  const [capture, setCapture] = useState<CaptureDetail | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [filing, setFiling] = useState<Filing>({ state: "loading" });
@@ -151,7 +154,11 @@ export function Detail({
   const readerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const pendingSeek = useRef<number | null>(null);
-  useDialogFocus(dialogRef, onClose);
+  const unsavedNote = useRef<string | null>(null);
+  function closeViewer() {
+    if (confirmDiscardUnsaved(unsavedNote.current)) onClose();
+  }
+  useDialogFocus(dialogRef, closeViewer);
 
   useEffect(() => {
     // Inert the shell, while retaining its layout, filters and scroll containers.
@@ -192,7 +199,7 @@ export function Detail({
     setMediaError(false);
     pendingSeek.current = null;
     if (readerRef.current) readerRef.current.scrollTop = 0;
-    api<{ capture: CaptureNote }>(`/api/v1/captures/${id}`)
+    api<{ capture: CaptureDetail }>(`/api/v1/captures/${id}`)
       .then(async ({ capture: loaded }) => {
         if (!active) return;
         setCapture(loaded);
@@ -215,7 +222,7 @@ export function Detail({
   async function refreshCapture(captureId: string) {
     if (captureId !== currentId.current) return;
     try {
-      const { capture: loaded } = await api<{ capture: CaptureNote }>(
+      const { capture: loaded } = await api<{ capture: CaptureDetail }>(
         `/api/v1/captures/${captureId}`,
       );
       if (captureId !== currentId.current) return;
@@ -247,7 +254,7 @@ export function Detail({
   const index = order.indexOf(id);
   function step(direction: number) {
     const next = order[index + direction];
-    if (next) onSelect?.(next);
+    if (next && confirmDiscardUnsaved(unsavedNote.current)) onSelect?.(next);
   }
   function selectTab(next: NoteTab) {
     setTab(next);
@@ -313,7 +320,9 @@ export function Detail({
         ?.querySelector<HTMLElement>("#tab-frames")
         ?.focus({ preventScroll: true });
     },
-    onOpenSettings,
+    onOpenSettings: onOpenSettings && (() => {
+      if (confirmDiscardUnsaved(unsavedNote.current)) onOpenSettings();
+    }),
   });
   const source = capture ? (
     <div className="nv-src">
@@ -376,7 +385,7 @@ export function Detail({
       ref={layerRef}
       onClick={(event) => {
         if (event.target === event.currentTarget && !moveOpen && !reprocess.dialogOpen)
-          onClose();
+          closeViewer();
       }}
     >
       <article
@@ -452,7 +461,7 @@ export function Detail({
             className="nv-iconbtn"
             data-autofocus
             aria-label="Close note"
-            onClick={onClose}
+            onClick={closeViewer}
           >
             <X aria-hidden="true" />
           </button>
@@ -729,6 +738,19 @@ export function Detail({
                     </p>
                   </section>
                 )}
+                <MyNotes
+                  key={capture.id}
+                  captureId={capture.id}
+                  userNote={capture.userNote}
+                  onUnsavedChange={(summary) => {
+                    unsavedNote.current = summary;
+                  }}
+                  onSaved={(userNote) =>
+                    setCapture((current) =>
+                      current?.id === capture.id ? { ...current, userNote } : current,
+                    )
+                  }
+                />
                 {claims.length > 0 && (
                   <details className="nv-claims">
                     <summary>

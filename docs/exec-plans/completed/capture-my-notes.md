@@ -1,13 +1,13 @@
 # My Notes in the capture viewer
 
-Status: active, approved by Stephen
+Status: implemented and tested locally for staging review
 Owner: Codex
 Started: 2026-12-13
 
 ## Context
 
-Capture submission already stores one optional note in `jobs.user_note`.
-The capture viewer omits it, and Inbox search misses words found only there.
+Capture submission already stored one optional note in `jobs.user_note`.
+The capture viewer omitted it, and Inbox search missed words found only there.
 
 ## Scope
 
@@ -44,18 +44,27 @@ Validate requests in `src/app.ts`. Extend the existing modal in
 
 - [x] Inspect capture submission, detail, comments and search.
 - [x] Confirm scope and implement the detail, edit and search contracts.
-- [ ] Implement the viewer and update the user guide.
-- [ ] Verify persistence, owner isolation, search and viewer behavior.
+- [x] Implement the viewer and update the user guide.
+- [x] Verify persistence, owner isolation, search and viewer behavior.
 
 ## Decisions
 
 - 2026-12-13 — Stephen approved matching in Ask and connected apps too. Keep
   the connected-app response fields unchanged and label matched notes in Ask.
+- Reuse the same search index for topic filters and text. The initial
+  transaction builds `captures_fts_v3` from saved records even if the old
+  index was complete. Older index tables on existing installations remain
+  in place for compatibility. Note edits leave Activity timestamps alone.
 
 ## Verification
 
-Use synthetic accounts and captures for focused API, SQLite and Playwright
-tests. Run `npm run check` and verify the staging-owned PR preview.
+Synthetic SQLite, API, Ask and connected-app tests cover backfill, restart,
+authorization, stale matches, failed writes and separation from comments.
+All 18 Chromium viewer tests and all three My Notes WebKit tests passed,
+including failed and delayed requests. WebKit rejects the existing clipboard
+permission setup. Run `npm run check` and record CI and preview results on
+the [tracking issue](https://github.com/stephenjoly/social-knowledge/issues/120)
+or its linked draft PR.
 
 ## Risks and recovery
 

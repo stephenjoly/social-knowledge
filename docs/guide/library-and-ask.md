@@ -18,6 +18,21 @@ For video captures, open **Frames** to browse the saved samples. **Retained** sh
 
 Sampling does not save every encoded video frame. The tab reports the interval and how many retained frames visual analysis actually reviewed; longer videos may use an overview. Large galleries load in pages. Older captures may have no saved frame history and are not automatically reanalyzed.
 
+### Add or edit My Notes
+
+Open a capture from Inbox, Knowledge base or an Ask source. On the **Note** tab,
+**My Notes** shows what you wrote when saving the post. Choose **Add note** or
+**Edit note**, enter up to 2,000 characters and choose **Save**. Line breaks
+are preserved. **Cancel** discards your draft. To remove a saved note, delete
+the text and choose **Clear note**. The original platform comments remain
+under **Details**.
+
+Search Inbox for a word you used in a note. Ask can also find matching notes
+and send them to your selected model as your own words. Connected assistants
+can find the same captures through search without receiving the note field.
+Saving an edit leaves the generated summary and existing Markdown unchanged.
+If you reprocess the video later, it uses the latest note.
+
 ### Reprocess a saved video
 
 Choose **Reprocess video** beside the capture title, or from the Frames tab when frame history was not recorded. Confirm to analyze the archived video using your current AI settings. Normal provider usage applies. Reprocessing regenerates the title, generated note and frame gallery; it reuses the transcript and preserves your original media, source link, saved user note and manual filing. Automatic classification may change.
