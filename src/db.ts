@@ -3205,7 +3205,12 @@ export class JobStore {
         .run(id, userId).changes > 0
     );
   }
-  searchKnowledge(userId: string, query: string, limit?: number) {
+  searchKnowledge(
+    userId: string,
+    query: string,
+    limit?: number,
+    scope: "all" | "notes" = "all",
+  ) {
     const stop = new Set([
       "a",
       "an",
@@ -3299,6 +3304,7 @@ export class JobStore {
     const match = tokens
       .map((token) => `"${token.replaceAll('"', "")}"*`)
       .join(" OR ");
+    const noteMatch = `user_note : (${match})`;
     const ftsRows = this.database
       .prepare(
         `SELECT c.*,bm25(captures_fts_v3,0,10,9,4,3,2,7,8,1,9) rank,
@@ -3308,7 +3314,7 @@ export class JobStore {
          FROM captures_fts_v3 JOIN captures c ON c.id=captures_fts_v3.capture_id
          WHERE captures_fts_v3 MATCH ? AND c.owner_user_id=? ORDER BY rank`,
       )
-      .all(`user_note : (${match})`, match, userId) as Row[];
+      .all(noteMatch, scope === "notes" ? noteMatch : match, userId) as Row[];
     const candidates = new Map<
       string,
       Row & { score?: number; reason?: string }
@@ -3317,9 +3323,10 @@ export class JobStore {
       candidates.set(String(row.id), {
         ...row,
         score: -Number(row.rank),
-        reason: "fts",
+        reason: scope === "notes" ? "user_note" : "fts",
       });
-    const extra = (
+    // A category match alone says nothing about the owner's personal intent.
+    const extra = scope === "notes" ? [] : (
       this.database
         .prepare(
           "SELECT c.*,cl.node_id AS nodeId,0 rank FROM captures c JOIN capture_library cl ON cl.capture_id=c.id WHERE c.owner_user_id=? ORDER BY c.created_at DESC",

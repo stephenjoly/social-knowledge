@@ -136,6 +136,47 @@ describe("capture user notes", () => {
     expect(store.searchKnowledge(owner.id, "nightjar")).toEqual([]);
   });
 
+  it("limits MCP note reads to explicit requests from the owner and separates them from comments", async () => {
+    const { app, store, owner, admin, capture, update } = fixture();
+    const callAs = (userId: string) => {
+      const key = "sk_" + "b".repeat(11) + randomUUID().replaceAll("-", "");
+      store.createApiKey(userId, "Test", AuthService.hashToken(key), key.slice(0, 10));
+      return async (name: string, args: object) => {
+        const response = await app.inject({
+          method: "POST", url: "/mcp",
+          headers: { authorization: "Bearer " + key, accept: "application/json, text/event-stream" },
+          payload: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+        });
+        expect(response.statusCode).toBe(200);
+        return response.json().result;
+      };
+    };
+    const call = callAs(owner.id);
+    const read = { captureId: capture.id, includeUserNote: true };
+    const query = { query: "weekend", notesOnly: true };
+    const search = await call("search_knowledge", query);
+    expect(search.structuredContent.results).toMatchObject([{ id: capture.id }]);
+    expect(JSON.stringify(search)).not.toContain("WeekendBrunch");
+    const postOnly = await call("search_knowledge", { query: "Lisbon", notesOnly: true });
+    expect(postOnly.structuredContent.results).toEqual([]);
+    const plain = await call("get_capture", { captureId: capture.id, includeComments: true });
+    expect(plain.structuredContent.capture).not.toHaveProperty("userNote");
+    expect(JSON.stringify(plain)).not.toContain("WeekendBrunch");
+    const detail = await call("get_capture", read);
+    expect(detail.structuredContent.capture.userNote).toBe("WeekendBrunch");
+    expect(detail.structuredContent.capture).not.toHaveProperty("comments");
+    const foreign = callAs(admin.id);
+    expect((await foreign("search_knowledge", query)).structuredContent.results).toEqual([]);
+    const denied = await foreign("get_capture", read);
+    expect(denied.isError).toBe(true);
+    expect(JSON.stringify(denied)).not.toContain("WeekendBrunch");
+    await update({ userNote: "Revised" });
+    expect((await call("get_capture", { ...read, includeComments: true })).structuredContent.capture)
+      .toMatchObject({ userNote: "Revised", comments: capture.comments });
+    await update({ userNote: null });
+    expect((await call("get_capture", read)).structuredContent.capture.userNote).toBeNull();
+  });
+
   it("backfills already indexed archives and preserves edits across restart", () => {
     const root = mkdtempSync(join(tmpdir(), "capture-note-upgrade-"));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
