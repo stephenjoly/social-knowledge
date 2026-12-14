@@ -187,7 +187,6 @@ export interface ReanalysisDependencies {
     analyze(
       media: ProcessedMedia,
       transcript: string,
-      userNote: string | null,
       onProgress?: VideoProgressCallback,
     ): Promise<AnalysisResult>;
   };
@@ -359,7 +358,6 @@ export class Reanalysis {
       const result = await this.deps.analyzer.analyze(
         media,
         capture.translatedTranscript || capture.transcript,
-        before.job.userNote,
         ...(this.deps.onVideoProgress
           ? ([this.deps.onVideoProgress] as const)
           : []),

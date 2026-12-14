@@ -58,10 +58,13 @@ import {
   socialPlatforms,
 } from "./platform-connections.js";
 
+const userNoteSchema = z.string().max(2000);
+const captureIdParams = z.object({ id: z.string().uuid() });
 const submitSchema = z.object({
   url: z.string().min(1).max(4096),
-  note: z.string().max(2000).optional(),
+  note: userNoteSchema.optional(),
 });
+const updateUserNoteSchema = z.object({ userNote: userNoteSchema.nullable() }).strict();
 const askSelectionSchema = z
   .object({
     provider: z.enum(aiProviderIds),
@@ -2403,11 +2406,27 @@ export function buildApp(
       },
     );
     protectedApi.get("/api/v1/captures/:id", async (request, reply) => {
-      const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-      const capture = store.getOwnedCapture(auth.user(request)!.id, id);
+      const params = captureIdParams.safeParse(request.params);
+      if (!params.success)
+        return reply.code(400).send({ error: "invalid_request" });
+      const capture = store.getOwnedCaptureDetail(auth.user(request)!.id, params.data.id);
       return capture
         ? { capture }
         : reply.code(404).send({ error: "not_found" });
+    });
+    protectedApi.patch("/api/v1/captures/:id/user-note", async (request, reply) => {
+      const params = captureIdParams.safeParse(request.params);
+      const input = updateUserNoteSchema.safeParse(request.body);
+      if (!params.success || !input.success)
+        return reply.code(400).send({ error: "invalid_request" });
+      const updated = store.updateCaptureUserNote(
+        auth.user(request)!.id,
+        params.data.id,
+        input.data.userNote,
+      );
+      if (!updated) return reply.code(404).send({ error: "not_found" });
+      events.publish("library", { action: "user_note_updated", captureId: params.data.id });
+      return updated;
     });
     protectedApi.get("/api/v1/library/tree", async (request) => ({
       nodes: store.libraryTree(auth.user(request)!.id),

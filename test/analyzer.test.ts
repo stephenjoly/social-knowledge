@@ -47,7 +47,7 @@ describe("Analyzer", () => {
     const result = await new Analyzer(
       client,
       testConfig("/tmp/analyzer-test"),
-    ).analyze(media, "Seller A sells lamps.", null);
+    ).analyze(media, "Seller A sells lamps.");
 
     expect(result.takeaways).toEqual([
       "Seller A sells lamps.",
@@ -62,6 +62,7 @@ describe("Analyzer", () => {
       text?: { format?: unknown };
     };
     expect(request.instructions).toContain("Seller X sells Y");
+    expect(JSON.stringify(request)).not.toContain("User note:");
     expect(request.text?.format).toMatchObject({
       type: "json_schema",
       strict: true,
@@ -72,7 +73,7 @@ describe("Analyzer", () => {
 it("fails closed when frames have no observer", async () => {
   const create = vi.fn();
   const media = { framePaths: ["private-frame"] } as unknown as ProcessedMedia;
-  await expect(new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer")).analyze(media, "lyrics", null)).rejects.toThrow("visual observer");
+  await expect(new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer")).analyze(media, "lyrics")).rejects.toThrow("visual observer");
   expect(create).not.toHaveBeenCalled();
 });
 
@@ -88,7 +89,7 @@ it("routes observations as text and preserves items without external discovery",
   };
   const create = vi.fn().mockResolvedValue({ output_text: JSON.stringify({ title: "Useful demonstration", synopsis: "A demonstration of a holder.", whyUseful: null, takeaways: ["Useful holder is not shown."], topics: [], entities: [], recommendations: [], claimsNeedingVerification: [], evidence: [], classification: { primaryDomain: "Other", country: null, city: null, subcategory: "Other", secondaryTopics: [], confidence: 0.5 } }) });
   const media = { framePaths: ["private-path"], frames: [{ path: "private-path", timestampSeconds: 4 }], metadata: { comments: [], webpageUrl: "https://instagram.com/reel/test", uploader: null, description: null } } as unknown as ProcessedMedia;
-  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "Unrelated lyrics", null);
+  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "Unrelated lyrics");
   expect(result.videoUnderstanding?.resources).toBeUndefined();
   expect(create).toHaveBeenCalledTimes(1);
   expect(create.mock.calls[0]?.[0]).not.toHaveProperty("tools");
@@ -122,7 +123,7 @@ it.each([
   };
   const create = vi.fn().mockResolvedValue({ output_text: JSON.stringify({ title: "Inventory", synopsis: "Several items.", whyUseful: null, takeaways: ["Synthetic overview", `${names[0]} is not supplied.`], topics: [], entities: [], recommendations: [], claimsNeedingVerification: [], evidence: [], classification: { primaryDomain: "Other", country: null, city: null, subcategory: "Other", secondaryTopics: [], confidence: 0.5 } }) });
   const media = { framePaths: ["private-path"], frames: [{ path: "private-path", timestampSeconds: 0 }], metadata: { comments: [], webpageUrl: "https://instagram.com/reel/test", uploader: null, description: null } } as unknown as ProcessedMedia;
-  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "", null);
+  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "");
   for (const item of items) expect(result.takeaways.join("\n")).toContain(`${item.name}: ${item.function}`);
   expect(result.takeaways).toHaveLength(Math.min(names.length + 1, 16));
   expect(result.takeaways.join("\n")).not.toContain("not supplied");
@@ -161,7 +162,7 @@ it("preserves synthesized takeaways for unnumbered items instead of overwriting 
     }),
   });
   const media = { framePaths: ["private-path"], frames: [{ path: "private-path", timestampSeconds: 2 }], metadata: { comments: [], webpageUrl: "https://instagram.com/reel/bakery", uploader: null, description: null } } as unknown as ProcessedMedia;
-  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "We went to Rockland Bakery", null);
+  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "We went to Rockland Bakery");
   expect(result.takeaways).toEqual(synthesized);
   expect(result.whyUseful).toBeNull();
   expect(result.claimsNeedingVerification).toEqual([]);
@@ -199,7 +200,7 @@ it("keeps already-covered numbered sections intact when injecting a missing same
     }),
   });
   const media = { framePaths: ["private-path"], frames: [{ path: "private-path", timestampSeconds: 1 }], metadata: { comments: [], webpageUrl: "https://instagram.com/reel/hooks", uploader: null, description: null } } as unknown as ProcessedMedia;
-  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "", null);
+  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "");
   expect(result.takeaways).toContain("1/2 — Desk hook clamps under a desk to hold a backpack.");
   expect(result.takeaways).toContain("2/2 — Desk hook: Holds headphones on a shelf edge.");
 });
@@ -237,7 +238,7 @@ it("sanitizes rounded, null, or out-of-range frame evidence timestamps without f
     }),
   });
   const media = { framePaths: ["private-path"], frames: [{ path: "private-path", timestampSeconds: 2.5 }], metadata: { comments: [], webpageUrl: "https://instagram.com/reel/ts", uploader: null, description: null } } as unknown as ProcessedMedia;
-  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "", null);
+  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "");
   // 10 snaps to 10.5; null & 99 are dropped; transcript evidence and verified item frame 2.5 remain
   expect(result.evidence).toContainEqual({ claim: "Rounded frame citation", source: "frame", timestampSeconds: 10.5, quote: null });
   expect(result.evidence).toContainEqual({ claim: "Transcript quote", source: "transcript", timestampSeconds: null, quote: "Hello" });
@@ -259,7 +260,7 @@ it("groups distinct physical components under their observed numbered demonstrat
   };
   const create = vi.fn().mockResolvedValue({ output_text: JSON.stringify({ title: "Bottle attachment", synopsis: "Parts assemble together.", whyUseful: null, takeaways: ["Zipper connector: incomplete model description"], topics: [], entities: [], recommendations: [], claimsNeedingVerification: [], evidence: [], classification: { primaryDomain: "Other", country: null, city: null, subcategory: "Other", secondaryTopics: [], confidence: 0.5 } }) });
   const media = { framePaths: ["private-path"], frames: [{ path: "private-path", timestampSeconds: 0 }], metadata: { comments: [], webpageUrl: "https://instagram.com/reel/test", uploader: null, description: null } } as unknown as ProcessedMedia;
-  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "", null);
+  const result = await new Analyzer({ responses: { create } } as unknown as OpenAI, testConfig("/tmp/analyzer"), { observer: { observe: async () => observation } }).analyze(media, "");
   expect(result.takeaways).toEqual(["1/3 — Zipper connector: Component function 0. Bottle ring: Component function 1."]);
   expect(result.videoUnderstanding?.items).toHaveLength(2);
   expect(result.evidence).toHaveLength(2);

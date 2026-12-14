@@ -18,6 +18,30 @@ For video captures, open **Frames** to browse the saved samples. **Retained** sh
 
 Sampling does not save every encoded video frame. The tab reports the interval and how many retained frames visual analysis actually reviewed; longer videos may use an overview. Large galleries load in pages. Older captures may have no saved frame history and are not automatically reanalyzed.
 
+### Add or edit My Notes
+
+Open a capture from Inbox, Knowledge base or an Ask source. Choose the
+**My Notes** tab. Every capture has a text box here, even if you left it
+blank when saving the post. Any note you entered at save time appears here.
+Type up to 2,000 characters. Your note saves automatically after a short
+pause or as soon as you close the viewer or switch captures. **Saved**
+confirms that the change went through.
+
+Delete all the text to clear a note. Choose **Undo** in the same editor to
+restore it. If a save fails, your text stays in the editor. Choose **Retry**
+to save it again.
+
+For example, write “I'd buy this for my parents” on a reel. Search Inbox for
+“parents” or ask “What did I say I wanted to buy for my parents?” Ask can
+search your notes, send matching text to your selected model and cite the
+relevant reels. [Connected assistants](./api-and-mcp.md#my-notes) can request
+the text of a specific note.
+
+The **Note** tab shows the generated summary. Capture analysis excludes
+personal notes, even when you reprocess a video. Platform comments remain
+in **Details**. Editing a note leaves earlier summaries and previously
+published Markdown unchanged.
+
 ### Reprocess a saved video
 
 Choose **Reprocess video** beside the capture title, or from the Frames tab when frame history was not recorded. Confirm to analyze the archived video using your current AI settings. Normal provider usage applies. Reprocessing regenerates the title, generated note and frame gallery; it reuses the transcript and preserves your original media, source link, saved user note and manual filing. Automatic classification may change.

@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   ChevronDown,
   ChevronLeft,
@@ -32,6 +33,7 @@ import type {
   NoteOpeningContext,
 } from "../shared/types";
 import { api, assetUrl } from "../shared/api";
+import { confirmDiscardUnsaved } from "../unsaved-changes";
 import { RecommendationText } from "../shared/recommendation-text";
 import {
   creatorHandle,
@@ -40,6 +42,7 @@ import {
   sentenceCase,
 } from "./knowledge-shared";
 import { CaptureCopyMenu } from "./capture-copy-menu";
+import { MyNotes, type MyNotesHandle } from "./capture-user-note";
 import { FramesPane } from "./capture-frames";
 import {
   formatDuration,
@@ -52,9 +55,11 @@ import "../knowledge.css";
 import "../note-viewer.css";
 import { useCaptureReprocessUi } from "./capture-reprocess";
 
-type NoteTab = "note" | "transcript" | "details" | "frames";
+type NoteTab = "note" | "my-notes" | "transcript" | "details" | "frames";
+type CaptureDetail = CaptureNote & { userNote: string | null };
 const tabs: Array<{ id: NoteTab; label: string }> = [
   { id: "note", label: "Note" },
+  { id: "my-notes", label: "My Notes" },
   { id: "transcript", label: "Transcript" },
   { id: "details", label: "Details" },
 ];
@@ -117,6 +122,7 @@ export function Detail({
   from = "inbox",
   context,
   onSelect,
+  onNoteSaved,
   onOpenSettings,
 }: {
   id: string;
@@ -124,12 +130,14 @@ export function Detail({
   from?: AppTab;
   context?: NoteOpeningContext;
   onSelect?: (id: string) => void;
+  /** Refresh local matches even if the library event stream is reconnecting. */
+  onNoteSaved: () => void;
   /** Opens AI & models when reprocessing needs a provider. */
   onOpenSettings?: () => void;
   /** Retained for existing callers; all modal closes restore without scrolling. */
   restoreFocus?: boolean;
 }) {
-  const [capture, setCapture] = useState<CaptureNote | null>(null);
+  const [capture, setCapture] = useState<CaptureDetail | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [filing, setFiling] = useState<Filing>({ state: "loading" });
@@ -151,7 +159,35 @@ export function Detail({
   const readerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const pendingSeek = useRef<number | null>(null);
-  useDialogFocus(dialogRef, onClose);
+  const notes = useRef<MyNotesHandle>(null);
+  const leaving = useRef(false);
+  async function leaveViewer(leave: () => void) {
+    if (leaving.current) return;
+    if (notes.current?.failed) {
+      if (tab !== "my-notes") {
+        selectTab("my-notes");
+        return;
+      }
+      if (!confirmDiscardUnsaved("Your note couldn’t be saved.")) return;
+    } else {
+      const pending = notes.current?.flush();
+      if (pending) {
+        leaving.current = true;
+        const saved = await pending;
+        leaving.current = false;
+        if (currentId.current !== id || !dialogRef.current) return;
+        if (!saved) {
+          selectTab("my-notes");
+          return;
+        }
+      }
+    }
+    leave();
+  }
+  function closeViewer() {
+    void leaveViewer(onClose);
+  }
+  useDialogFocus(dialogRef, closeViewer);
 
   useEffect(() => {
     // Inert the shell, while retaining its layout, filters and scroll containers.
@@ -192,7 +228,7 @@ export function Detail({
     setMediaError(false);
     pendingSeek.current = null;
     if (readerRef.current) readerRef.current.scrollTop = 0;
-    api<{ capture: CaptureNote }>(`/api/v1/captures/${id}`)
+    api<{ capture: CaptureDetail }>(`/api/v1/captures/${id}`)
       .then(async ({ capture: loaded }) => {
         if (!active) return;
         setCapture(loaded);
@@ -215,7 +251,7 @@ export function Detail({
   async function refreshCapture(captureId: string) {
     if (captureId !== currentId.current) return;
     try {
-      const { capture: loaded } = await api<{ capture: CaptureNote }>(
+      const { capture: loaded } = await api<{ capture: CaptureDetail }>(
         `/api/v1/captures/${captureId}`,
       );
       if (captureId !== currentId.current) return;
@@ -247,7 +283,7 @@ export function Detail({
   const index = order.indexOf(id);
   function step(direction: number) {
     const next = order[index + direction];
-    if (next) onSelect?.(next);
+    if (next && onSelect) void leaveViewer(() => onSelect(next));
   }
   function selectTab(next: NoteTab) {
     setTab(next);
@@ -313,7 +349,7 @@ export function Detail({
         ?.querySelector<HTMLElement>("#tab-frames")
         ?.focus({ preventScroll: true });
     },
-    onOpenSettings,
+    onOpenSettings: onOpenSettings && (() => void leaveViewer(onOpenSettings)),
   });
   const source = capture ? (
     <div className="nv-src">
@@ -376,7 +412,7 @@ export function Detail({
       ref={layerRef}
       onClick={(event) => {
         if (event.target === event.currentTarget && !moveOpen && !reprocess.dialogOpen)
-          onClose();
+          closeViewer();
       }}
     >
       <article
@@ -452,7 +488,7 @@ export function Detail({
             className="nv-iconbtn"
             data-autofocus
             aria-label="Close note"
-            onClick={onClose}
+            onClick={closeViewer}
           >
             <X aria-hidden="true" />
           </button>
@@ -698,6 +734,19 @@ export function Detail({
                 className="ui-btn ui-btn-default ask"
                 href={`/app?tab=ask&q=${encodeURIComponent(`What does "${capture.title}" say?`)}`}
                 aria-label="Ask about this capture"
+                onClick={(event) => {
+                  if (
+                    event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
+                  ) return;
+                  event.preventDefault();
+                  const href = event.currentTarget.href;
+                  void leaveViewer(() => {
+                    // Remove the editor's beforeunload guard before the
+                    // browser starts navigating to the Ask page.
+                    flushSync(onClose);
+                    window.location.assign(href);
+                  });
+                }}
               >
                 <Sparkles aria-hidden="true" />
                 <span>Ask about this</span>
@@ -806,6 +855,26 @@ export function Detail({
                     </ul>
                   </section>
                 )}
+              </div>
+              <div
+                className="nv-pane"
+                role="tabpanel"
+                id="pane-my-notes"
+                aria-labelledby="tab-my-notes"
+                hidden={tab !== "my-notes"}
+              >
+                <MyNotes
+                  key={capture.id}
+                  ref={notes}
+                  captureId={capture.id}
+                  userNote={capture.userNote}
+                  onSaved={(userNote) => {
+                    setCapture((current) =>
+                      current?.id === capture.id ? { ...current, userNote } : current,
+                    );
+                    onNoteSaved();
+                  }}
+                />
               </div>
               <div
                 className="nv-pane"

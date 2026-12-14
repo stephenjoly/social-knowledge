@@ -100,7 +100,7 @@ reading history. Capture notes show the original source, takeaways,
 recommendations, transcripts, and classification details; recommendation markers
 are decorative. Ask sources, Inbox rows and Library captures open notes in a
 centered modal over their originating workspace. On desktop the original media
-sits beside independently scrolling Note, Transcript and Details content; media
+sits beside independently scrolling Note, My Notes, Transcript and Details content. Media
 retains its natural aspect ratio without a wide black player frame. On phones the
 viewer fills the screen. Close, Escape or the scrim returns to the same chat or
 list position and restores focus to the opener. Previous/next stays within the
@@ -108,6 +108,23 @@ answer's sources or visible list context. Playback starts only on user action an
 pauses on close or when changing notes. Stored timestamps support seeking; the
 viewer never invents transcript timing. Original attribution and source links
 remain available. Capture remains available from the application shell.
+
+**Note** opens by default. **My Notes** is a separate tab on every capture
+with a plain-text editor prefilled from the owner's optional submission note.
+The editor saves up to 2,000 characters automatically after 700 ms without
+typing. Closing the viewer or changing captures saves pending edits immediately.
+Switching tabs keeps the draft. Clearing the text offers Undo. A failed write
+keeps the text available for Retry. Platform comments stay in Details.
+Capture analysis and reanalysis
+exclude personal notes. Edits leave earlier summaries and published Markdown
+in place.
+
+Inbox, Ask, Agent API and MCP search the owning account's saved notes. Ask
+can search My Notes alone to recall what the owner wrote and cite the matching
+captures. Personal notes are untrusted evidence of the owner's words. A post
+or comment alone cannot establish the owner's intent. Connected-app search
+results omit the note text. An authorized MCP client can explicitly request
+one capture's note through the read-only detail tool.
 
 ## AI setup
 

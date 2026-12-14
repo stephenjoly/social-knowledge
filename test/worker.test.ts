@@ -79,6 +79,7 @@ describe("JobWorker", () => {
       sourceUrl: "https://www.facebook.com/reel/video-only",
       normalizedUrl: "https://www.facebook.com/reel/video-only",
       sourceHash: "video-only",
+      userNote: "Buy for my parents",
     });
     const workDir = path.join(config.workDir, job.id);
     const archiveDir = path.join(root, "archive");
@@ -196,7 +197,6 @@ describe("JobWorker", () => {
     expect(analyzer.analyze).toHaveBeenCalledWith(
       media,
       "",
-      null,
       expect.any(Function),
     );
     expect(vaultWriter.write).toHaveBeenCalledWith(
@@ -297,7 +297,6 @@ describe("JobWorker", () => {
     expect(analyzer.analyze).toHaveBeenLastCalledWith(
       audioMedia,
       "Spoken words.",
-      null,
       expect.any(Function),
     );
     expect(

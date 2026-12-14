@@ -36,6 +36,8 @@ describe("OAuth and MCP", () => {
     const loginRedirect = new URL(signedOut.headers.location!, config.appUrl);
     expect(loginRedirect.pathname).toBe("/login");
     expect(loginRedirect.searchParams.get("returnTo")).toBe(authorizationUrl);
+    const prompt = await app.inject({ url: authorizationUrl, headers: { cookie } });
+    expect(prompt.body).toContain("personal notes on request");
     const consent = await app.inject({ method: "POST", url: "/oauth/authorize", headers: { cookie }, payload: authBody });
     expect(consent.statusCode).toBe(302); const code = new URL(consent.headers.location!).searchParams.get("code")!;
     const exchanged = await app.inject({ method: "POST", url: "/oauth/token", headers: { "content-type": "application/x-www-form-urlencoded" }, payload: new URLSearchParams({ grant_type: "authorization_code", code, client_id: clientId, redirect_uri: authBody.redirect_uri, code_verifier: verifier, resource: authBody.resource }).toString() });
