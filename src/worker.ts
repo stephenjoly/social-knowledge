@@ -388,7 +388,6 @@ export class JobWorker {
         const analysis = await this.services.analyzer.analyze(
           media,
           translatedTranscript || transcript,
-          job.userNote,
           event => {
             switch (event.kind) {
               case "observation": progress("analyzing", `video_observation:${event.completed}:${event.total}`); break;

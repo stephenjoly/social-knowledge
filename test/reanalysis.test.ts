@@ -43,6 +43,7 @@ function fixture() {
     sourceUrl,
     normalizedUrl: sourceUrl,
     sourceHash: "synthetic-source",
+    userNote: "Gift for my parents",
   }).job;
   const video = path.join(mediaDir, "2026", "12", job.id, "video.mp4");
   mkdirSync(path.dirname(video), { recursive: true });
@@ -249,7 +250,6 @@ describe("scoped reversible reanalysis", () => {
         framePaths: [expect.stringContaining("frame.jpg")],
       }),
       "Background lyrics",
-      null,
     );
     const manifest = JSON.parse(readFileSync(f.scope.manifestPath, "utf8"));
     expect(manifest.plan.analysis.videoUnderstanding).toEqual(

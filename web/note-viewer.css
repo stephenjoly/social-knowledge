@@ -81,6 +81,7 @@
 }
 .nv-tabs [role="tab"] {
   border: 0;
+  white-space: nowrap;
   background: none;
   padding: 10px 0 9px;
   font-size: 13px;
@@ -106,8 +107,9 @@
 }
 .nv-tabs [role="tablist"] {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
-  gap: 18px;
+  gap: 0 18px;
   flex: 1;
   min-width: 0;
 }
@@ -604,7 +606,7 @@
 /*
  * B · Centered modal. Same layer, scrim, radius and shadow as the Settings
  * modal (.sm-layer / .sm-dialog). Left column = what the creator posted;
- * right column = what Social Knowledge wrote about it.
+ * right column = generated insights and the owner's personal note.
  */
 .nvm-layer {
   position: fixed;
@@ -692,6 +694,7 @@
 }
 .nvm .nv-tabs {
   grid-area: tabs;
+  container: viewer-tabs / inline-size;
   padding: 0 20px 0 32px;
 }
 .nvm .nv-body {
@@ -834,6 +837,55 @@
 .nvm .nv-sec + .nv-claims {
   margin-bottom: 24px;
 }
+.nv-user-note-actions,
+.nv-user-note .note-dialog-error {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.nv-user-note .ui-btn {
+  color: var(--green-ink);
+}
+.nv-user-note textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  line-height: var(--leading-body);
+}
+.nv-user-note textarea:focus {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+}
+.nv-user-note textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.nv-user-note-actions > span,
+.nv-user-note-help {
+  color: var(--muted-strong);
+  font-size: var(--type-metadata);
+  font-variant-numeric: tabular-nums;
+}
+.nv-user-note-actions > span:first-child {
+  margin-right: auto;
+}
+.nv-user-note-help {
+  margin: 6px 0 0;
+}
+@media (max-width: 760px) {
+  .nv-user-note textarea {
+    font-size: var(--text-body);
+  }
+}
 .nvm .nv-iconbtn {
   display: inline-grid;
   place-items: center;
@@ -888,6 +940,23 @@
   height: 28px;
   min-height: 28px;
   padding: 0 10px;
+}
+@container viewer-tabs (max-width: 480px) {
+  .nvm .nv-tabs .ask span {
+    display: none;
+  }
+  .nvm .nv-tabs .ask {
+    width: 32px;
+    padding: 0;
+  }
+  .nvm .nv-tabs [role="tablist"] {
+    column-gap: clamp(8px, calc(25cqw - 76px), 16px);
+  }
+}
+@container viewer-tabs (max-width: 330px) {
+  .nv-tabs [role="tab"] small {
+    display: none;
+  }
 }
 .nvm .nv-frame {
   flex: none;
@@ -1000,9 +1069,6 @@
 @media (max-width: 760px) {
   .nvm.capture-note {
     max-width: 100%;
-  }
-  .nvm .nv-tabs [role="tablist"] {
-    gap: 16px;
   }
   .nvm .nv-tabs .ask {
     width: 32px;

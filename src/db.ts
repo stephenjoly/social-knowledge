@@ -31,6 +31,18 @@ import {
 
 type Row = Record<string, unknown>;
 
+// Both initial backfill and single-capture updates use the original owner-scoped
+// job. A note is searchable independently of the creator's post or comments.
+const insertCaptureSearch = `
+  INSERT INTO captures_fts_v3(capture_id,title,takeaways,creator,synopsis,description,topics,entities,transcript,user_note)
+  SELECT c.id,c.title,
+    (SELECT group_concat(value,' ') FROM json_each(c.analysis_json,'$.takeaways')),
+    c.creator,c.synopsis,c.description,c.topics_text,c.entities_text,
+    coalesce(c.transcript,'') || char(10) || coalesce(c.translated_transcript,''),
+    j.user_note
+  FROM captures c
+  LEFT JOIN jobs j ON j.id=c.job_id AND j.owner_user_id=c.owner_user_id`;
+
 export type ReanalysisState = {
   capture: CaptureRecord;
   job: JobRecord;
@@ -961,7 +973,7 @@ export class JobStore {
     }
     if (query.topic) {
       where.push(
-        "c.id IN (SELECT capture_id FROM captures_fts WHERE lower(topics) LIKE ?)",
+        "c.id IN (SELECT capture_id FROM captures_fts_v3 WHERE lower(topics) LIKE ?)",
       );
       params.push(`%${query.topic.toLowerCase()}%`);
     }
@@ -974,7 +986,7 @@ export class JobStore {
         .slice(0, 12);
       if (tokens.length) {
         where.push(
-          "c.id IN (SELECT capture_id FROM captures_fts_v2 WHERE captures_fts_v2 MATCH ?)",
+          "c.id IN (SELECT capture_id FROM captures_fts_v3 WHERE captures_fts_v3 MATCH ?)",
         );
         params.push(tokens.map((token) => `"${token}"*`).join(" AND "));
       } else {
@@ -1105,6 +1117,30 @@ export class JobStore {
   getOwnedCapture(userId: string, id: string) {
     const capture = this.getCapture(id);
     return capture?.ownerUserId === userId ? capture : null;
+  }
+  getOwnedCaptureDetail(userId: string, id: string) {
+    const row = this.database.prepare(
+      `SELECT c.*,j.user_note FROM captures c
+       JOIN jobs j ON j.id=c.job_id AND j.owner_user_id=c.owner_user_id
+       WHERE c.id=? AND c.owner_user_id=?`,
+    ).get(id, userId) as Row | undefined;
+    return row
+      ? { ...this.mapCapture(row, true), userNote: row.user_note as string | null }
+      : null;
+  }
+  updateCaptureUserNote(userId: string, id: string, note: string | null) {
+    const userNote = note?.trim() || null;
+    return this.database.transaction(() => {
+      const result = this.database.prepare(
+        `UPDATE jobs SET user_note=?
+         WHERE owner_user_id=? AND id=(
+           SELECT job_id FROM captures WHERE id=? AND owner_user_id=?
+         )`,
+      ).run(userNote, userId, id, userId);
+      if (!result.changes) return null;
+      this.indexCapture(id);
+      return { userNote };
+    })();
   }
   getCaptureByJobId(jobId: string) {
     const row = this.database
@@ -1883,45 +1919,8 @@ export class JobStore {
     ).map((r) => this.mapAsset(r));
   }
   private indexCapture(id: string) {
-    const c = this.database
-      .prepare("SELECT * FROM captures WHERE id=?")
-      .get(id) as Row;
-    this.database
-      .prepare("DELETE FROM captures_fts WHERE capture_id=?")
-      .run(id);
-    this.database
-      .prepare(
-        "INSERT INTO captures_fts(capture_id,title,creator,description,synopsis,transcript,topics,entities) VALUES(?,?,?,?,?,?,?,?)",
-      )
-      .run(
-        id,
-        c.title,
-        c.creator,
-        c.description,
-        c.synopsis,
-        [c.transcript, c.translated_transcript].filter(Boolean).join("\n"),
-        c.topics_text,
-        c.entities_text,
-      );
-    this.database
-      .prepare("DELETE FROM captures_fts_v2 WHERE capture_id=?")
-      .run(id);
-    const analysis = JSON.parse(String(c.analysis_json)) as AnalysisResult;
-    this.database
-      .prepare(
-        "INSERT INTO captures_fts_v2(capture_id,title,takeaways,creator,synopsis,description,topics,entities,transcript) VALUES(?,?,?,?,?,?,?,?,?)",
-      )
-      .run(
-        id,
-        c.title,
-        (analysis.takeaways ?? []).join(" "),
-        c.creator,
-        c.synopsis,
-        c.description,
-        c.topics_text,
-        c.entities_text,
-        [c.transcript, c.translated_transcript].filter(Boolean).join("\n"),
-      );
+    this.database.prepare("DELETE FROM captures_fts_v3 WHERE capture_id=?").run(id);
+    this.database.prepare(insertCaptureSearch + " WHERE c.id=?").run(id);
   }
 
   userCount() {
@@ -2255,6 +2254,9 @@ export class JobStore {
     const user = this.getUserByUsername(username);
     if (!user) return false;
     this.database.transaction(() => {
+      this.database.prepare(
+        "DELETE FROM captures_fts_v3 WHERE capture_id IN (SELECT id FROM captures WHERE owner_user_id=?)",
+      ).run(user.id);
       this.database
         .prepare("DELETE FROM captures WHERE owner_user_id=?")
         .run(user.id);
@@ -3203,7 +3205,12 @@ export class JobStore {
         .run(id, userId).changes > 0
     );
   }
-  searchKnowledge(userId: string, query: string, limit?: number) {
+  searchKnowledge(
+    userId: string,
+    query: string,
+    limit?: number,
+    scope: "all" | "notes" = "all",
+  ) {
     const stop = new Set([
       "a",
       "an",
@@ -3297,11 +3304,17 @@ export class JobStore {
     const match = tokens
       .map((token) => `"${token.replaceAll('"', "")}"*`)
       .join(" OR ");
+    const noteMatch = `user_note : (${match})`;
     const ftsRows = this.database
       .prepare(
-        `SELECT c.*,bm25(captures_fts_v2,0,10,9,4,3,2,7,8,1) rank FROM captures_fts_v2 JOIN captures c ON c.id=captures_fts_v2.capture_id WHERE captures_fts_v2 MATCH ? AND c.owner_user_id=? ORDER BY rank`,
+        `SELECT c.*,bm25(captures_fts_v3,0,10,9,4,3,2,7,8,1,9) rank,
+           CASE WHEN captures_fts_v3.rowid IN (
+             SELECT rowid FROM captures_fts_v3 WHERE captures_fts_v3 MATCH ?
+           ) THEN captures_fts_v3.user_note END AS matched_user_note
+         FROM captures_fts_v3 JOIN captures c ON c.id=captures_fts_v3.capture_id
+         WHERE captures_fts_v3 MATCH ? AND c.owner_user_id=? ORDER BY rank`,
       )
-      .all(match, userId) as Row[];
+      .all(noteMatch, scope === "notes" ? noteMatch : match, userId) as Row[];
     const candidates = new Map<
       string,
       Row & { score?: number; reason?: string }
@@ -3310,9 +3323,10 @@ export class JobStore {
       candidates.set(String(row.id), {
         ...row,
         score: -Number(row.rank),
-        reason: "fts",
+        reason: scope === "notes" ? "user_note" : "fts",
       });
-    const extra = (
+    // A category match alone says nothing about the owner's personal intent.
+    const extra = scope === "notes" ? [] : (
       this.database
         .prepare(
           "SELECT c.*,cl.node_id AS nodeId,0 rank FROM captures c JOIN capture_library cl ON cl.capture_id=c.id WHERE c.owner_user_id=? ORDER BY c.created_at DESC",
@@ -3348,6 +3362,9 @@ export class JobStore {
       const assignment = this.libraryAssignment(capture.id);
       return {
         capture,
+        ...(row.matched_user_note
+          ? { matchedUserNote: String(row.matched_user_note) }
+          : {}),
         breadcrumb: assignment
           ? this.libraryBreadcrumb(assignment.nodeId).map((node) => node.label)
           : [],
@@ -3817,7 +3834,6 @@ export class JobStore {
     CREATE TABLE IF NOT EXISTS oauth_authorization_codes(code_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,client_id TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,redirect_uri TEXT NOT NULL,code_challenge TEXT NOT NULL,resource TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL,consumed_at TEXT);
     CREATE TABLE IF NOT EXISTS oauth_access_tokens(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,client_id TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,scope TEXT NOT NULL,resource TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL,last_used_at TEXT,revoked_at TEXT);
     CREATE TABLE IF NOT EXISTS oauth_refresh_tokens(token_hash TEXT PRIMARY KEY,family_id TEXT NOT NULL,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,client_id TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,scope TEXT NOT NULL,resource TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL,revoked_at TEXT,replaced_by TEXT);
-    CREATE VIRTUAL TABLE IF NOT EXISTS captures_fts USING fts5(capture_id UNINDEXED,title,creator,description,synopsis,transcript,topics,entities);
     CREATE TABLE IF NOT EXISTS library_nodes(id TEXT PRIMARY KEY,parent_id TEXT REFERENCES library_nodes(id) ON DELETE RESTRICT,label TEXT NOT NULL,slug TEXT NOT NULL,kind TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_library_siblings ON library_nodes(COALESCE(parent_id,''),slug);
     CREATE TABLE IF NOT EXISTS library_aliases(alias TEXT PRIMARY KEY,node_id TEXT NOT NULL REFERENCES library_nodes(id) ON DELETE CASCADE);
@@ -3945,7 +3961,7 @@ export class JobStore {
         "ALTER TABLE knowledge_exports ADD COLUMN kind TEXT NOT NULL DEFAULT 'metadata'",
       );
     this.database.exec(
-      "CREATE VIRTUAL TABLE IF NOT EXISTS captures_fts_v2 USING fts5(capture_id UNINDEXED,title,takeaways,creator,synopsis,description,topics,entities,transcript)",
+      "CREATE VIRTUAL TABLE IF NOT EXISTS captures_fts_v3 USING fts5(capture_id UNINDEXED,title,takeaways,creator,synopsis,description,topics,entities,transcript,user_note)",
     );
     for (const domain of libraryDomains)
       this.ensureLibraryNode(null, domain, "domain");
@@ -4074,7 +4090,7 @@ export class JobStore {
     const indexed = Number(
       (
         this.database
-          .prepare("SELECT COUNT(*) n FROM captures_fts_v2")
+          .prepare("SELECT COUNT(*) n FROM captures_fts_v3")
           .get() as { n: number }
       ).n,
     );
@@ -4086,13 +4102,10 @@ export class JobStore {
       ).n,
     );
     if (indexed !== captureCount) {
-      this.database.exec("DELETE FROM captures_fts_v2");
-      for (const row of this.database
-        .prepare("SELECT id FROM captures")
-        .all() as Array<{
-        id: string;
-      }>)
-        this.indexCapture(row.id);
+      this.database.transaction(() => {
+        this.database.exec("DELETE FROM captures_fts_v3");
+        this.database.exec(insertCaptureSearch);
+      })();
     }
     this.database.exec(`
       UPDATE jobs

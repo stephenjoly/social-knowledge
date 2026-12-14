@@ -317,7 +317,7 @@ describe("Stage-3 post-synthesis frame curation", () => {
       },
     );
 
-    const result = await analyzer.analyze(media, "Mexico City food tour", null);
+    const result = await analyzer.analyze(media, "Mexico City food tour");
     expect(summaryCreate).toHaveBeenCalledTimes(1);
     expect(
       summaryCreate.mock.calls[0]![0].input[0].content.every(
