@@ -713,6 +713,8 @@ for (const phone of [false, true]) {
     page,
   }, testInfo) => {
     await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1360, height: 1000 });
+    // Same-tab search must follow clears and Undo even without a live event.
+    if (phone) await page.route("**/api/v1/events", (route) => route.abort());
     await login(page);
     const search = page.getByRole("searchbox", { name: "Search your archive" });
     const rows = page.locator(".inbox-row-button");
@@ -723,7 +725,7 @@ for (const phone of [false, true]) {
     const tab = viewer.getByRole("tab", { name: "My Notes" });
     const section = viewer.getByRole("tabpanel", { name: "My Notes" });
     const textbox = section.getByRole("textbox", { name: "My Notes" });
-    const save = section.getByRole("button", { name: "Save", exact: true });
+    const status = section.getByRole("status");
     const generated = viewer.getByRole("tab", { name: "Note", exact: true });
     await expect(generated).toHaveAttribute("aria-selected", "true");
     await expect(viewer.getByRole("tabpanel")).not.toContainText("Weekendbrunch");
@@ -731,7 +733,7 @@ for (const phone of [false, true]) {
     await tab.click();
     await expect(textbox).toHaveValue(phone ? "" : "Weekendbrunch with friends");
     await expect(textbox).toBeEditable();
-    await expect(save).toBeDisabled();
+    await expect(section.getByRole("button")).toHaveCount(0);
     await expect(textbox).toHaveAttribute("maxlength", "2000");
     if (phone) {
       await page.setViewportSize({ width: 320, height: 680 });
@@ -740,32 +742,25 @@ for (const phone of [false, true]) {
     }
     await section.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("my-notes-open.png") });
-    await textbox.fill("Discard this");
-    await generated.click();
-    await expect(viewer.getByRole("tabpanel")).not.toContainText("Discard this");
-    await tab.click();
-    await expect(textbox).toHaveValue("Discard this");
-    await textbox.press("Escape");
-    await expect(textbox).toBeFocused();
-    await expect(textbox).toHaveValue(phone ? "" : "Weekendbrunch with friends");
+    await textbox.fill(longToken);
+    await noHorizontalMovement(page);
     const term = phone ? "Honeycrisp" : "Juniper";
     const value = `Try the ${term} recipe on Sunday.\nBring enough for six.`;
-    await textbox.fill(value);
-    await noHorizontalMovement(page);
     await page.route("**/api/v1/captures/*/user-note", (route) =>
       route.fulfill({ status: 503, json: { error: "unavailable" } }), { times: 1 });
-    await save.click();
-    await expect(section.getByRole("alert")).toContainText("Try again");
+    await textbox.fill(value);
+    await expect(section.getByRole("alert")).toContainText("Couldn’t save");
     await expect(textbox).toHaveValue(value);
     await section.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("my-notes-retry.png") });
-    await save.click();
-    await expect(section.getByRole("status")).toHaveText("Saved");
+    await section.getByRole("button", { name: "Retry" }).click();
+    await expect(status).toHaveText("Saved");
+    await expect(section.getByRole("button")).toHaveCount(0);
     await expect(textbox).toHaveValue(value);
     await expect(section).not.toContainText("Synthetic retained comment");
-    await textbox.fill(longToken);
-    await noHorizontalMovement(page);
-    await section.getByRole("button", { name: "Cancel" }).click();
+    await generated.click();
+    await expect(viewer.getByRole("tabpanel")).not.toContainText(term);
+    await tab.click();
     await expect(textbox).toHaveValue(value);
     await section.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("my-notes-saved.png") });
@@ -780,17 +775,28 @@ for (const phone of [false, true]) {
     await rows.first().click();
     await tab.click();
     await expect(textbox).toHaveValue(value);
+    // A sequence of deletions restores the complete last saved text.
+    await textbox.fill(value.slice(0, 2));
+    await textbox.fill(value.slice(0, 1));
     await textbox.fill("");
-    await section.getByRole("button", { name: "Clear note" }).click();
-    await expect(section.getByRole("status")).toHaveText("Cleared");
+    await expect(status).toHaveText("Cleared");
     await expect(textbox).toHaveValue("");
-    await viewer.getByRole("button", { name: "Close note" }).click();
+    await expect(rows).toHaveCount(0);
+    await section.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("my-notes-undo.png") });
+    await section.getByRole("button", { name: "Undo" }).click();
+    await expect(textbox).toHaveValue(value);
+    await expect(status).toHaveText("Saved");
+    await expect(rows).toHaveCount(1);
+    await textbox.fill("");
+    await textbox.press("Escape");
+    await expect(viewer).toHaveCount(0);
     await expect(search).toHaveValue(term);
     await expect(rows).toHaveCount(0);
   });
 }
 
-test("My Notes protects drafts and keeps a delayed save with its original capture", async ({ page }) => {
+test("My Notes saves the latest edit before switching captures during a slow write", async ({ page }) => {
   await login(page);
   await page.getByRole("searchbox", { name: "Search your archive" }).fill("Modal filler");
   const rows = page.locator(".inbox-row-button");
@@ -802,11 +808,7 @@ test("My Notes protects drafts and keeps a delayed save with its original captur
   const section = viewer.getByRole("tabpanel", { name: "My Notes" });
   await tab.click();
   const textbox = section.getByRole("textbox");
-  await textbox.fill("Save with first capture");
   const next = viewer.getByRole("button", { name: "Next note" });
-  page.once("dialog", (dialog) => dialog.dismiss());
-  await next.click();
-  await expect(textbox).toHaveValue("Save with first capture");
 
   const release = Promise.withResolvers<void>();
   const received = Promise.withResolvers<void>();
@@ -815,20 +817,54 @@ test("My Notes protects drafts and keeps a delayed save with its original captur
     await release.promise;
     await route.continue();
   }, { times: 1 });
-  await section.getByRole("button", { name: "Save" }).click();
+  await textbox.fill("First version");
   await received.promise;
-  await expect(section.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await expect(section.getByRole("status")).toHaveText("Saving…");
+  await expect(textbox).toBeEditable();
+  await textbox.fill("Save with first capture");
   await next.click();
-  await expect(viewer).toHaveAccessibleName(titles[1]!);
-  const response = page.waitForResponse((response) => response.url().endsWith("/user-note"));
+  await expect(viewer).toHaveAccessibleName(titles[0]!);
   release.resolve();
-  expect((await response).status()).toBe(200);
+  await expect(viewer).toHaveAccessibleName(titles[1]!);
   await tab.click();
   await expect(textbox).toHaveValue("");
   await viewer.getByRole("button", { name: "Previous note" }).click();
   await expect(viewer).toHaveAccessibleName(titles[0]!);
   await tab.click();
   await expect(textbox).toHaveValue("Save with first capture");
+});
+
+test("My Notes keeps a failed close editable and retries the draft", async ({ page }) => {
+  await login(page);
+  const search = page.getByRole("searchbox", { name: "Search your archive" });
+  await search.fill("Modal photo");
+  const rows = page.locator(".inbox-row-button");
+  await expect(rows).toHaveCount(1);
+  await rows.first().click();
+  const viewer = dialog(page);
+  await viewer.getByRole("tab", { name: "My Notes" }).click();
+  const section = viewer.getByRole("tabpanel", { name: "My Notes" });
+  const textbox = section.getByRole("textbox");
+  const close = viewer.getByRole("button", { name: "Close note" });
+  await page.route("**/api/v1/captures/*/user-note", (route) =>
+    route.fulfill({ status: 503, json: { error: "unavailable" } }), { times: 1 });
+  await textbox.fill("Weekend picnic");
+  await close.click();
+  await expect(section.getByRole("alert")).toBeVisible();
+  await expect(textbox).toHaveValue("Weekend picnic");
+  page.once("dialog", (prompt) => prompt.dismiss());
+  await close.click();
+  await expect(textbox).toHaveValue("Weekend picnic");
+  await section.getByRole("button", { name: "Retry" }).click();
+  await expect(section.getByRole("status")).toHaveText("Saved");
+  await textbox.fill("Lakesidepicnic");
+  await close.click();
+  await expect(viewer).toHaveCount(0);
+  await search.fill("Lakesidepicnic");
+  await expect(rows).toHaveCount(1);
+  await rows.first().click();
+  await viewer.getByRole("tab", { name: "My Notes" }).click();
+  await expect(textbox).toHaveValue("Lakesidepicnic");
 });
 
 test("pending Ask stream completes in its owning chat while modal is open", async ({
@@ -961,10 +997,19 @@ test("Ask about this preserves title prefill without submitting or inventing con
     )
       submissions++;
   });
+  await dialog(page).getByRole("tab", { name: "My Notes" }).click();
+  await dialog(page).getByRole("textbox", { name: "My Notes" }).fill("Note before Ask");
+  const prompts: string[] = [];
+  page.on("dialog", async (prompt) => {
+    prompts.push(prompt.type());
+    await prompt.accept();
+  });
   await ask.click();
   await expect(
     page.getByRole("textbox", { name: "Ask your archive" }),
   ).toHaveValue(question);
+  expect(prompts).toEqual([]);
+  expect(store.getOwnedCaptureDetail(userId, captures[0]!.id)?.userNote).toBe("Note before Ask");
   expect(submissions).toBe(0);
   await expect(
     page.getByRole("button", { name: "Stop", exact: true }),

@@ -1,6 +1,6 @@
 # Autosave My Notes
 
-Status: approved and in progress
+Status: implemented and verified locally for staging review
 Owner: Codex
 Started: 2026-12-13
 
@@ -29,18 +29,22 @@ export, connected-app or model changes.
 
 ## Approach and progress
 
-- [ ] Serialize writes per editor using the existing owner-only PATCH route.
-- [ ] Protect navigation and verify failures, clear, Undo and indexing.
-- [ ] Update the guides and verify the viewer at desktop and phone widths.
+- [x] Serialize writes per editor using the existing owner-only PATCH route.
+- [x] Protect navigation and verify failures, clear, Undo and indexing.
+- [x] Update the guides and verify the viewer at desktop and phone widths.
 
 ## Decisions
 
 Keep drafts in memory in the keyed capture editor. A failed save leaves
 the draft open for recovery. Reuse the viewer's discard warning for
 explicitly leaving a failed edit.
+Schedule the local Inbox refresh on confirmation too. A live event may be
+missed during reconnection. The phone test exercises that path.
 
 ## Verification and recovery
 
-Run focused tests, the browser viewer suite, `npm run check` and a
-synthetic preview walkthrough. Reverting the editor change restores
-manual saving and leaves saved notes intact.
+`npm run check` passed with 809 application and seven supervisor tests.
+The viewer passed 19 Chromium and 17 WebKit checks. Two clipboard checks
+require permissions unsupported by WebKit. [PR #121](https://github.com/stephenjoly/social-knowledge/pull/121)
+tracks CI and the synthetic preview walkthrough. Reverting the editor
+change restores manual saving and leaves saved notes intact.

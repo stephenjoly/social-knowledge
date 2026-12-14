@@ -23,9 +23,13 @@ Sampling does not save every encoded video frame. The tab reports the interval a
 Open a capture from Inbox, Knowledge base or an Ask source. Choose the
 **My Notes** tab. Every capture has a text box here, even if you left it
 blank when saving the post. Any note you entered at save time appears here.
-Type up to 2,000 characters and choose **Save**. Switching tabs keeps your
-draft. **Cancel** restores the last saved text. To remove a note, delete the
-text and choose **Clear note**.
+Type up to 2,000 characters. Your note saves automatically after a short
+pause or as soon as you close the viewer or switch captures. **Saved**
+confirms that the change went through.
+
+Delete all the text to clear a note. Choose **Undo** in the same editor to
+restore it. If a save fails, your text stays in the editor. Choose **Retry**
+to save it again.
 
 For example, write “I'd buy this for my parents” on a reel. Search Inbox for
 “parents” or ask “What did I say I wanted to buy for my parents?” Ask can

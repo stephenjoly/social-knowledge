@@ -111,8 +111,11 @@ remain available. Capture remains available from the application shell.
 
 **Note** opens by default. **My Notes** is a separate tab on every capture
 with a plain-text editor prefilled from the owner's optional submission note.
-Save, cancel or clear up to 2,000 characters. Switching tabs preserves the
-draft. Platform comments stay in Details. Capture analysis and reanalysis
+The editor saves up to 2,000 characters automatically after 700 ms without
+typing. Closing the viewer or changing captures saves pending edits immediately.
+Switching tabs keeps the draft. Clearing the text offers Undo. A failed write
+keeps the text available for Retry. Platform comments stay in Details.
+Capture analysis and reanalysis
 exclude personal notes. Edits leave earlier summaries and published Markdown
 in place.
 

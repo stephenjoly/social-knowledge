@@ -1184,6 +1184,7 @@ function App() {
       {detail && (
         <Detail id={detail} from={tab} context={noteContext ?? undefined}
           onSelect={setDetail} onClose={() => setDetail(null)}
+          onNoteSaved={scheduleLiveRefresh}
           onOpenSettings={() => {
             setDetail(null);
             openSettings("ai");

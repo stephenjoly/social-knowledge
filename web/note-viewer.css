@@ -837,15 +837,17 @@
 .nvm .nv-sec + .nv-claims {
   margin-bottom: 24px;
 }
-.nv-user-note-actions {
+.nv-user-note-actions,
+.nv-user-note .note-dialog-error {
   display: flex;
   align-items: center;
+  min-height: 32px;
   gap: 8px;
   flex-wrap: wrap;
+  margin-top: 4px;
 }
-.nv-user-note .note-dialog-error,
-.nv-user-note-actions {
-  margin-top: 8px;
+.nv-user-note .ui-btn {
+  color: var(--green-ink);
 }
 .nv-user-note textarea {
   display: block;
@@ -863,6 +865,10 @@
   outline: 2px solid var(--green);
   outline-offset: 1px;
 }
+.nv-user-note textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 .nv-user-note-actions > span,
 .nv-user-note-help {
   color: var(--muted-strong);
@@ -872,11 +878,8 @@
 .nv-user-note-actions > span:first-child {
   margin-right: auto;
 }
-.nv-user-note-actions [role="status"]:empty {
-  display: none;
-}
 .nv-user-note-help {
-  margin: 12px 0 0;
+  margin: 6px 0 0;
 }
 @media (max-width: 760px) {
   .nv-user-note textarea {

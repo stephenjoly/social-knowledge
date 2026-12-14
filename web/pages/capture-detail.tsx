@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   ChevronDown,
   ChevronLeft,
@@ -41,7 +42,7 @@ import {
   sentenceCase,
 } from "./knowledge-shared";
 import { CaptureCopyMenu } from "./capture-copy-menu";
-import { MyNotes } from "./capture-user-note";
+import { MyNotes, type MyNotesHandle } from "./capture-user-note";
 import { FramesPane } from "./capture-frames";
 import {
   formatDuration,
@@ -121,6 +122,7 @@ export function Detail({
   from = "inbox",
   context,
   onSelect,
+  onNoteSaved,
   onOpenSettings,
 }: {
   id: string;
@@ -128,6 +130,8 @@ export function Detail({
   from?: AppTab;
   context?: NoteOpeningContext;
   onSelect?: (id: string) => void;
+  /** Refresh local matches even if the library event stream is reconnecting. */
+  onNoteSaved: () => void;
   /** Opens AI & models when reprocessing needs a provider. */
   onOpenSettings?: () => void;
   /** Retained for existing callers; all modal closes restore without scrolling. */
@@ -155,9 +159,33 @@ export function Detail({
   const readerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const pendingSeek = useRef<number | null>(null);
-  const unsavedNote = useRef<string | null>(null);
+  const notes = useRef<MyNotesHandle>(null);
+  const leaving = useRef(false);
+  async function leaveViewer(leave: () => void) {
+    if (leaving.current) return;
+    if (notes.current?.failed) {
+      if (tab !== "my-notes") {
+        selectTab("my-notes");
+        return;
+      }
+      if (!confirmDiscardUnsaved("Your note couldn’t be saved.")) return;
+    } else {
+      const pending = notes.current?.flush();
+      if (pending) {
+        leaving.current = true;
+        const saved = await pending;
+        leaving.current = false;
+        if (currentId.current !== id || !dialogRef.current) return;
+        if (!saved) {
+          selectTab("my-notes");
+          return;
+        }
+      }
+    }
+    leave();
+  }
   function closeViewer() {
-    if (confirmDiscardUnsaved(unsavedNote.current)) onClose();
+    void leaveViewer(onClose);
   }
   useDialogFocus(dialogRef, closeViewer);
 
@@ -255,7 +283,7 @@ export function Detail({
   const index = order.indexOf(id);
   function step(direction: number) {
     const next = order[index + direction];
-    if (next && confirmDiscardUnsaved(unsavedNote.current)) onSelect?.(next);
+    if (next && onSelect) void leaveViewer(() => onSelect(next));
   }
   function selectTab(next: NoteTab) {
     setTab(next);
@@ -321,9 +349,7 @@ export function Detail({
         ?.querySelector<HTMLElement>("#tab-frames")
         ?.focus({ preventScroll: true });
     },
-    onOpenSettings: onOpenSettings && (() => {
-      if (confirmDiscardUnsaved(unsavedNote.current)) onOpenSettings();
-    }),
+    onOpenSettings: onOpenSettings && (() => void leaveViewer(onOpenSettings)),
   });
   const source = capture ? (
     <div className="nv-src">
@@ -708,6 +734,19 @@ export function Detail({
                 className="ui-btn ui-btn-default ask"
                 href={`/app?tab=ask&q=${encodeURIComponent(`What does "${capture.title}" say?`)}`}
                 aria-label="Ask about this capture"
+                onClick={(event) => {
+                  if (
+                    event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
+                  ) return;
+                  event.preventDefault();
+                  const href = event.currentTarget.href;
+                  void leaveViewer(() => {
+                    // Remove the editor's beforeunload guard before the
+                    // browser starts navigating to the Ask page.
+                    flushSync(onClose);
+                    window.location.assign(href);
+                  });
+                }}
               >
                 <Sparkles aria-hidden="true" />
                 <span>Ask about this</span>
@@ -826,16 +865,15 @@ export function Detail({
               >
                 <MyNotes
                   key={capture.id}
+                  ref={notes}
                   captureId={capture.id}
                   userNote={capture.userNote}
-                  onUnsavedChange={(summary) => {
-                    unsavedNote.current = summary;
-                  }}
-                  onSaved={(userNote) =>
+                  onSaved={(userNote) => {
                     setCapture((current) =>
                       current?.id === capture.id ? { ...current, userNote } : current,
-                    )
-                  }
+                    );
+                    onNoteSaved();
+                  }}
                 />
               </div>
               <div
