@@ -313,7 +313,7 @@ describe("API", () => {
     });
 
     const canonicalDashboard = await readFile(
-      "docs/roadmap/2026-09-24/roadmap-dashboard.html",
+      "docs/roadmap/2026-12-08/roadmap-dashboard.html",
       "utf8",
     );
     const roadmap = await app.inject({ method: "GET", url: "/roadmap" });
@@ -322,10 +322,12 @@ describe("API", () => {
     expect(roadmap.body).toBe(canonicalDashboard);
     expect(roadmap.body).toContain('href="roadmap.md"');
     expect(roadmap.body).toContain('id="fbar"');
+    expect(roadmap.body).toContain("Continuously compress archived media");
 
     const source = await app.inject({ method: "GET", url: "/roadmap.md" });
     expect(source.statusCode).toBe(200);
     expect(source.body).toContain("# Product roadmap");
+    expect(source.body).toContain("### Continuously compress archived media");
   });
 
   it("creates the first administrator without a setup token and validates mutation origins", async () => {
