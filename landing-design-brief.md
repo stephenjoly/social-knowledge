@@ -4,7 +4,7 @@ Status: approved to build by Stephen on 2026-10-18: “Whatever the spec is, jus
 
 ## Build milestone — supersedes planning-only boundaries below
 
-- Fresh Claude Opus 5.5 High Worker owns `designs/landing/**` and may update status in `landing-design-spec.md`.
+- Design scope covers `designs/landing/**` with status in `landing-design-spec.md`.
 - Implement the full animated consumer mockup from `landing-design-spec.md`. Use judgment to simplify technical copy and retain strong visual payoff. No further questions needed.
 - Existing workspace `wks_4d5154f1b923fb81`, branch `codex/consumer-landing-unfold`, now based on freshly fetched `origin/staging`.
 - Foreman owns preview hosting/configuration, verification, execution-plan documentation, git checkpoints and handoff. Do not edit shared app files, package manifests, or `paseo.json`.
@@ -15,7 +15,7 @@ Status: approved to build by Stephen on 2026-10-18: “Whatever the spec is, jus
 
 ## Objective
 
-Create one distinctive, motion-rich consumer landing-page concept for Social Knowledge. User explicitly requests Claude Opus 5.5 with High thinking. This milestone produces only a concise design spec for approval; next milestone will build an animated browser mockup.
+Create one distinctive, motion-rich consumer landing-page concept for Social Knowledge. This milestone produces only a concise design spec for approval; next milestone will build an animated browser mockup.
 
 ## Product and audience
 

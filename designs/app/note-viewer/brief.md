@@ -1,4 +1,4 @@
-# Note viewer — two Opus 5.5 mock-ups
+# Note viewer — two mock-ups
 
 Status: historical mock-up brief. Stephen approved B, which was implemented
 separately in PR #70. A remains an unimplemented design alternative.
@@ -7,7 +7,7 @@ separately in PR #70. A remains an unimplemented design alternative.
 Replace the disruptive full-detail reading experience with contextual inspection. Deliver TWO distinct polished interactive UI proposals: A) a contextual side panel and B) a centered modal, with the modal recommended by the user. Both preserve the underlying Ask conversation or Inbox and its scroll position. Desktop video and note content should sit left/right. Preserve the portrait video's natural framing; no expansive black player region, no cropping/stretching the actual video. Settings' existing modal is the visual precedent, not Jira's branding.
 
 ## Explicit model boundary
-Stephen: “Opus 5.5 is only for this kind of UI mock-up exercise.” You may make standalone prototype HTML/CSS/JS and design assets ONLY. No runtime web/, src/, tests, package/dependency, auth, navigation, database, environment or deployment changes. No additional agents. Do not turn this into implementation or an app redesign.
+You may make standalone prototype HTML/CSS/JS and design assets ONLY. No runtime web/, src/, tests, package/dependency, auth, navigation, database, environment or deployment changes. No additional agents. Do not turn this into implementation or an app redesign.
 
 ## Reference screenshots used during design
 1. Original long-form note with an inefficient wide video teaser and full-page detail.
