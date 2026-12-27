@@ -12,8 +12,8 @@ Give Apple Shortcut its own clear section: download token-free signed v6 complet
 
 ## Ownership and contracts
 
-- Opus 5.5 High UI worker owns `designs/landing/index.html`, `landing.css`, `landing.js`, `data.js`, `README.md` and optional local illustration assets excluding reserved `assets/app-*.png`. Read other files; no app/source, manifests, scripts, git operations or delegation.
-- Codex 6.1 Sol Medium evidence worker owns only `designs/landing/assets/app-inbox.png`, `app-capture.png`, `app-shortcut.png`, and `app-evidence.md`. Capture actual running app UI with synthetic data only. Never open production account/library, keys, cookies, or real storage. Temporary harness belongs in ignored output or /tmp, not app code. Include reproducible provenance/limits. Use own isolated browser and local QA service, not parent or Opus browser. Do not edit UI files or delegate.
+- UI work covers `designs/landing/index.html`, `landing.css`, `landing.js`, `data.js`, `README.md` and optional local illustration assets excluding reserved `assets/app-*.png`. Read other files; no app/source, manifests, scripts, git operations or delegation.
+- Evidence work covers only `designs/landing/assets/app-inbox.png`, `app-capture.png`, `app-shortcut.png`, and `app-evidence.md`. Capture actual running app UI with synthetic data only. Never open production account/library, keys, cookies, or real storage. Temporary harness belongs in ignored output or /tmp, not app code. Include reproducible provenance/limits. Use own isolated browser and local QA service, not parent or Opus browser. Do not edit UI files or delegate.
 - Image URLs are `assets/app-inbox.png`, `assets/app-capture.png`, `assets/app-shortcut.png`; label 'Actual app · sample data'. At least Inbox + capture detail should be prominent and legible on desktop, with accessible mobile presentation.
 - Foreman owns this brief, execution plan, hosting, checks, git checkpoint and PR #49 update. Workspace `wks_4d5154f1b923fb81`, existing branch `codex/consumer-landing-unfold`. Existing static preview port41006, root `designs/landing/`; do not stop it.
 
