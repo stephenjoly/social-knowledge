@@ -2,7 +2,7 @@
 
 Status: Stephen approves the direction and explicitly asks to implement the advisor's refinements. Onboarding is deferred until after shipping. No further design approval gate.
 
-Latest milestone: Stephen requested a proper footer and reported that Claude limits had reset. Fresh Opus 5.5 High worker `b86bdeac-80e9-4ffd-a9c3-1b040b7346a2` completed source HTML/CSS; parent integrated the footer session link, synchronized the public bundle and verified desktop/mobile, keyboard, reduced motion and repository checks. The old one-shot retry heartbeat was deleted to prevent duplicate edits. This brief records the completed contract.
+The footer milestone completed the HTML and CSS. The team integrated the footer session link, synchronized the public bundle and verified desktop/mobile, keyboard, reduced motion and repository checks. The old one-shot retry heartbeat was deleted to prevent duplicate edits. This brief records the completed contract.
 
 ## Exact scope
 
@@ -17,7 +17,7 @@ Preserve approved Unfold artwork, hero, Recipe/Workout/Travel deck, colour, typo
 
 ## Ownership
 
-Claude Opus 5.5 High worker owns only `designs/landing/index.html` and `landing.css`. No other files, app changes, packages, git, installer, or delegation. Existing workspace `wks_4d5154f1b923fb81`, branch `codex/consumer-landing-unfold`, design preview port41006. Earlier quota-blocked attempts changed no UI files; Stephen now reports the quota reset. Read applicable instructions/skills and complete this bounded pass directly. Prefer one focused final browser pass rather than exploratory repeated reviews. Do not edit the parent's browser or stop services.
+The approved changes were limited to `designs/landing/index.html` and `landing.css`. No other files, app changes, packages, git, installer, or delegation. Existing workspace `wks_4d5154f1b923fb81`, branch `codex/consumer-landing-unfold`, design preview port41006. Earlier quota-blocked attempts changed no UI files; Stephen now reports the quota reset. Read applicable instructions/skills and complete this bounded pass directly. Prefer one focused final browser pass rather than exploratory repeated reviews. Do not edit the parent's browser or stop services.
 
 Foreman owns docs, verification, checkpoint/PR49, and mechanical publication of the approved static bundle into `site/` for existing GitHub Pages workflow. This does not authorize or perform production-app promotion.
 

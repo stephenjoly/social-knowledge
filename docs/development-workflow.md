@@ -9,7 +9,7 @@ origin/staging -> codex feature branch -> PR preview/review -> staging
 
 ## Start a task
 
-1. Run `bash scripts/agent-preflight.sh`, then fetch `origin` before selecting a base.
+1. Check the working tree and fetch `origin` before selecting a base. The optional `bash scripts/agent-preflight.sh` shows cached branch state.
 2. Resume existing work on its existing branch. Otherwise create a descriptive `codex/` branch from current `origin/staging`.
 3. Give simultaneous tasks separate branches and worktrees. Never switch branches underneath another active task.
 4. Read `AGENTS.md`, `context.md`, and only the task-relevant sources they link.
