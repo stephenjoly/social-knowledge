@@ -1,6 +1,6 @@
 # Execution plans
 
-Use an execution plan for work that spans multiple subsystems or sessions, changes architecture or persisted data, has material rollout risk, or benefits from a durable decision trail. Small, self-contained changes can use an ephemeral task plan instead.
+A written plan can help when work spans multiple subsystems or sessions, changes architecture or persisted data, has material rollout risk, or benefits from a durable decision trail. For a small request, make the change and run focused checks.
 
 Store work in progress under `active/`. Move it to `completed/` when all acceptance criteria are met; completed plans are history and should not be rewritten to describe later behavior.
 

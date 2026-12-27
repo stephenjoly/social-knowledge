@@ -14,7 +14,7 @@ No existing one-line installer or portable Shortcut currently exists. Parent has
 
 ## Ownership
 
-Opus 5.5 High owns the five static page files only. No app/source/scripts/Shortcut artifacts, git operations, package changes, screenshot assets, or delegation. Foreman owns artifact cleanup, functional contract, history docs, hosting, checks, checkpoint and PR49. Existing workspace `wks_4d5154f1b923fb81`, branch `codex/consumer-landing-unfold`; static preview remains port41006.
+Changes are limited to the five static page files. No app/source/scripts/Shortcut artifacts, git operations, package changes, screenshot assets, or delegation. Foreman owns artifact cleanup, functional contract, history docs, hosting, checks, checkpoint and PR49. Existing workspace `wks_4d5154f1b923fb81`, branch `codex/consumer-landing-unfold`; static preview remains port41006.
 
 ## Acceptance
 

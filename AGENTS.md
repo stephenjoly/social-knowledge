@@ -4,8 +4,8 @@ This file is a map, not the complete project manual. Follow the linked source of
 
 ## Start here
 
-- Run `bash scripts/agent-preflight.sh` before investigating or changing the repository.
-- Read the short project map in [`context.md`](context.md), then only the task-specific sources below.
+- For branch and worktree diagnostics, use `bash scripts/agent-preflight.sh`.
+- Consult the [project map](context.md) or the relevant source below when needed.
 - Product purpose and user promises: [`docs/product.md`](docs/product.md)
 - Runtime structure and dependency flow: [`ARCHITECTURE.md`](ARCHITECTURE.md)
 - Engineering standards and verification: [`docs/engineering.md`](docs/engineering.md)
@@ -21,7 +21,7 @@ This file is a map, not the complete project manual. Follow the linked source of
 2. Start each feature or fix from current `origin/staging` on a dedicated `codex/` branch and isolated worktree when concurrent work exists.
 3. Read the relevant source-of-truth documents before editing.
 4. Inspect the current implementation and tests; do not infer behavior from filenames alone.
-5. For a substantial or multi-session change, create an execution plan under `docs/exec-plans/active/` using the template in the plans README.
+5. Agree on scope for substantial changes. Use `docs/exec-plans/active/` when a written plan helps coordinate work.
 6. Make the smallest coherent change, add tests at the same boundary, and preserve unrelated changes.
 7. Run `npm run check` before declaring code complete. Run Playwright or live smoke tests for deployed user journeys.
 8. Update durable documentation with behavior, architecture, operations, or decisions; move finished execution plans to `completed/`.
